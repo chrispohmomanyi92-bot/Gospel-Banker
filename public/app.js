@@ -4,6 +4,8 @@ import { renderVideos, pendingVideosHtml, videoShelfHtml } from './videos.js';
 import { renderStores, pendingStoresHtml, storeShelf } from './stores.js';
 import { renderOrders } from './orders.js';
 import { renderJobs, decorateJobCards } from './jobs.js';
+import { renderBible, lastRead, parseRef } from './bible.js';
+import { renderHymnal, hymnLanguages, langSelect, savedLang } from './hymnal.js';
 const $ = (sel, el = document) => el.querySelector(sel);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const initials = (name) => (name || '?').split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
@@ -121,7 +123,7 @@ async function route() {
   if (!state.user) return;
   const [, rawTab = 'feed', ...rest] = location.hash.split('/');
   const tab = rawTab.split('?')[0];
-  document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === ({ orders: 'stores', jobs: 'library' }[tab] || tab)));
+  document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === ({ orders: 'stores', jobs: 'library', bible: 'feed', hymnal: 'feed' }[tab] || tab)));
   const view = $('#view');
   view.scrollTop = 0;
   try {
@@ -130,6 +132,8 @@ async function route() {
     else if (tab === 'stores') await renderStores(view, rest.map((r) => r.split('?')[0]));
     else if (tab === 'orders') await renderOrders(view, rest.map((r) => r.split('?')[0]));
     else if (tab === 'jobs') await renderJobs(view, rest.map((r) => r.split('?')[0]));
+    else if (tab === 'bible') await renderBible(view, rest.map((r) => r.split('?')[0]));
+    else if (tab === 'hymnal') await renderHymnal(view, rest.map((r) => r.split('?')[0]));
     else if (tab === 'chats') await renderChats(view, rest[0]);
     else if (tab === 'library') await (rest[0] ? renderSection(view, rest[0]) : renderLibrary(view));
     else if (tab === 'profile') await renderProfile(view, rest[0]);
@@ -162,12 +166,13 @@ const QUICK = [
   ['prayer', '🙏', 'Ask for prayer'], ['testimony', '🙌', 'Share a testimony'], ['#/videos/upload', '⬆️', 'Upload to channel'], ['#/chats', '💬', 'Message someone'],
 ];
 // Library sections previewed as shelves on the home screen, in this order.
-const PREVIEW_SECTIONS = ['sermons', 'jobs', 'egw', 'events', 'devotionals', 'health', 'music', 'bible-study', 'news', 'mission'];
+const PREVIEW_SECTIONS = ['egw', 'sermons', 'jobs', 'events', 'devotionals', 'health', 'music', 'bible-study', 'news', 'mission'];
 const SHELF_SIZE = 6;
 
 async function renderFeed(view, kind) {
   const [verse, ref] = VERSES[new Date().getDate() % VERSES.length];
   const g = greeting();
+  const last = lastRead();
   view.innerHTML = `<div class="page home">
     <section class="home-hero">
       <div class="hello">${g.hello}</div>
@@ -175,8 +180,25 @@ async function renderFeed(view, kind) {
       <figure class="verse-card">
         <div class="eyebrow">Verse of the day</div>
         <blockquote>“${esc(verse)}”</blockquote>
-        <figcaption><span>${esc(ref)}</span><button class="verse-share" id="shareVerse" type="button">Share ↗</button></figcaption>
+        <figcaption><a class="verse-ref" href="#/bible?ref=${encodeURIComponent(ref)}" data-ref="${esc(ref)}">${esc(ref)} · Read ›</a><button class="verse-share" id="shareVerse" type="button">Share ↗</button></figcaption>
       </figure>
+    </section>
+    <section class="home-sec word">
+      <div class="sec-head"><h2>Word & worship</h2></div>
+      <div class="word-grid">
+        <div class="word-card bible">
+          <a class="wc-top" href="#/bible${last ? `/${last.book}/${last.chapter}` : ''}"><span class="wc-ico">📖</span><span><b>Holy Bible</b><span class="muted small">${last ? `Continue: ${esc(last.name)} ${last.chapter}` : 'King James Version'}</span></span></a>
+          <form class="wc-form" id="homeBibleGo"><input type="search" name="ref" placeholder="John 3:16" aria-label="Bible reference"><button class="btn small">Read</button></form>
+        </div>
+        <div class="word-card hymnal">
+          <a class="wc-top" href="#/hymnal"><span class="wc-ico">🎵</span><span><b>SDA Hymnal</b><span class="muted small">Words & sheet music</span></span></a>
+          <form class="wc-form" id="homeHymnGo"><span id="homeLangBox"><select class="lang-select" aria-label="Hymnal language"><option>English</option></select></span><input type="number" name="n" min="1" placeholder="No." aria-label="Hymn number"><button class="btn small">Open</button></form>
+        </div>
+        <div class="word-card egw">
+          <a class="wc-top" href="#/library/egw"><span class="wc-ico">📜</span><span><b>EGW Writings</b><span class="muted small">Ellen G. White's books</span></span></a>
+          <form class="wc-form" id="homeEgwGo"><input type="search" name="q" placeholder="Steps to Christ…" aria-label="Search Ellen G. White's writings"><button class="btn small">Search</button></form>
+        </div>
+      </div>
     </section>
     <nav class="quick">${QUICK.map(([k, i, l]) => k.startsWith('#')
       ? `<a href="${k}"><span class="qi">${i}</span>${l}</a>`
@@ -239,17 +261,50 @@ async function renderFeed(view, kind) {
       e.target.reset(); ta.style.height = ''; form.classList.remove('open'); loadPosts(kind);
     } catch (err) { toast(err.message, true); }
   };
+  wireWordCards(view);
   loadHomeExtras();
   await loadPosts(kind);
+}
+
+// Bible, hymnal and EGW shortcuts at the top of the home screen.
+function wireWordCards(view) {
+  const goRef = async (text) => {
+    const r = await parseRef(text).catch(() => null);
+    if (!r) { toast('Try a reference like "John 3:16" or "Psalm 23".', true); return; }
+    location.hash = `#/bible/${r.book}/${r.chapter}${r.verse ? '?v=' + r.verse : ''}`;
+  };
+  $('.verse-ref', view).onclick = (e) => { e.preventDefault(); goRef(e.currentTarget.dataset.ref); };
+  $('#homeBibleGo', view).onsubmit = (e) => {
+    e.preventDefault();
+    const t = new FormData(e.target).get('ref').trim();
+    if (t) goRef(t); else location.hash = $('.word-card.bible .wc-top', view).getAttribute('href');
+  };
+  hymnLanguages().then((langs) => {
+    const box = $('#homeLangBox', view);
+    if (box) box.innerHTML = langSelect(langs, savedLang(), 'homeHymnLang');
+  }).catch(() => {});
+  $('#homeHymnGo', view).onsubmit = (e) => {
+    e.preventDefault();
+    const lang = $('#homeHymnLang', view)?.value || savedLang();
+    const n = Number(new FormData(e.target).get('n'));
+    try { localStorage.setItem('gb_hymn_lang', lang); } catch {}
+    location.hash = `#/hymnal/${lang}${n > 0 ? '/' + n : ''}`;
+  };
+  $('#homeEgwGo', view).onsubmit = (e) => {
+    e.preventDefault();
+    const term = new FormData(e.target).get('q').trim();
+    if (!term) { location.hash = '#/library/egw'; return; }
+    window.open('https://egwwritings.org/search?query=' + encodeURIComponent(term), '_blank', 'noopener');
+  };
 }
 
 function drawLauncher() {
   const el = $('#launcher');
   if (!el) return;
   const unread = state.convs.reduce((n, c) => n + (c.unread || 0), 0);
-  const fixed = [['#/videos', '🎬', 'Videos'], ['#/videos/channels', '📺', 'Channels'], ['#/videos/preachers', '🎤', 'Preachers & authors'],
+  const fixed = [['#/bible', '📖', 'KJV Bible'], ['#/hymnal', '🎵', 'SDA Hymnal'], ['#/library/egw', '📜', 'EGW Writings'], ['#/videos', '🎬', 'Videos'], ['#/videos/channels', '📺', 'Channels'], ['#/videos/preachers', '🎤', 'Preachers & authors'],
     ['#/stores', '🛍️', 'Member stores'], ['#/orders', '🧾', 'My orders'], ['#/videos/downloads', '⬇️', 'Downloads'], ['#/chats', '💬', 'Chats', unread]];
-  const secs = state.sections.map((s) => [`#/library/${s.key}`, s.icon, s.label, 0, s.count]);
+  const secs = state.sections.filter((s) => s.key !== 'egw').map((s) => [`#/library/${s.key}`, s.icon, s.label, 0, s.count]);
   el.innerHTML = [...fixed, ...secs].map(([href, icon, label, badge]) =>
     `<a href="${href}"><span class="li">${icon}${badge ? `<span class="badge">${badge}</span>` : ''}</span><span class="ll">${esc(label)}</span></a>`).join('');
 }
@@ -547,7 +602,7 @@ async function renderLibrary(view) {
     <h2>Library</h2><p class="muted">Adventist music, preaching, health, study and service, all in one place.</p>
     <form id="libSearch" class="row" style="margin-bottom:16px"><input type="search" name="q" placeholder="Search everything…"><button class="btn">Search</button></form>
     <div id="libResults"></div>
-    <div class="grid">${state.sections.map((s) => `<a class="tile" href="#/library/${s.key}"><span class="ico">${s.icon}</span><span class="label">${esc(s.label)}</span><span class="muted small">${s.count} item${s.count === 1 ? '' : 's'}</span></a>`).join('')}</div></div>`;
+    <div class="grid"><a class="tile" href="#/bible"><span class="ico">📖</span><span class="label">KJV Bible</span><span class="muted small">66 books</span></a><a class="tile" href="#/hymnal"><span class="ico">🎵</span><span class="label">SDA Hymnal</span><span class="muted small">695 hymns</span></a>${state.sections.map((s) => `<a class="tile" href="#/library/${s.key}"><span class="ico">${s.icon}</span><span class="label">${esc(s.label)}</span><span class="muted small">${s.count} item${s.count === 1 ? '' : 's'}</span></a>`).join('')}</div></div>`;
   $('#libSearch').onsubmit = async (e) => {
     e.preventDefault();
     const term = new FormData(e.target).get('q').trim();

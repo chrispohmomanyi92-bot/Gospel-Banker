@@ -1,0 +1,221 @@
+// SDA Hymnal: the 1985 English index with public-domain words and sheet music
+// (static files under /hymnal), plus hymns in other languages that moderators
+// add, each linked to its English hymn number and title.
+import { api, esc, toast, state } from './app.js';
+
+const $ = (sel, el = document) => el.querySelector(sel);
+const LANG_KEY = 'gb_hymn_lang';
+const isStaff = () => ['admin', 'moderator'].includes(state.user?.role);
+let english = null;
+let languages = null;
+
+export async function englishHymnal() {
+  if (!english) english = await fetch('/hymnal/en.json').then((r) => { if (!r.ok) throw new Error('Could not load the hymnal.'); return r.json(); });
+  return english;
+}
+export async function hymnLanguages() {
+  if (!languages) languages = await fetch('/api/hymnal/languages').then((r) => r.json());
+  return languages;
+}
+export const savedLang = () => { try { return localStorage.getItem(LANG_KEY) || 'en'; } catch { return 'en'; } };
+const saveLang = (l) => { try { localStorage.setItem(LANG_KEY, l); } catch {} };
+const enHymn = (n) => english?.hymns.find((h) => h.n === Number(n));
+
+// Language picker used on the home screen and on the hymnal pages.
+export function langSelect(langs, current, id = 'hymnLang') {
+  return `<select id="${id}" class="lang-select" aria-label="Hymnal language">${langs.map((l) =>
+    `<option value="${l.code}" ${l.code === current ? 'selected' : ''} title="${esc(l.name)}">${esc(l.native)}${l.code !== 'en' && l.count ? ` (${l.count})` : ''}</option>`).join('')}</select>`;
+}
+
+export async function renderHymnal(view, args) {
+  const [langArg, numArg] = args;
+  const [langs] = await Promise.all([hymnLanguages(), englishHymnal()]);
+  const lang = langs.some((l) => l.code === langArg) ? langArg : null;
+  if (!lang) { location.hash = `#/hymnal/${savedLang()}`; return; }
+  saveLang(lang);
+  if (numArg) return renderHymn(view, langs, lang, Number(numArg));
+  return renderList(view, langs, lang);
+}
+
+async function renderList(view, langs, lang) {
+  const info = langs.find((l) => l.code === lang);
+  const list = lang === 'en'
+    ? english.hymns.map((h) => ({ number: h.n, title: h.t, has_words: Boolean(h.v), has_score: Boolean(h.s) }))
+    : await api('/hymns?lang=' + lang);
+  const sectionOf = (n) => english.sections.find((s) => n >= s.first && n <= s.last)?.title || '';
+  view.innerHTML = `<div class="page narrow hymnal">
+    <a href="#/feed" class="muted small" style="text-decoration:none">← Home</a>
+    <div class="row" style="margin:6px 0 4px;flex-wrap:wrap;gap:8px"><h2 style="flex:1;margin:0;min-width:180px">🎵 SDA Hymnal</h2>
+      ${isStaff() && lang !== 'en' ? '<button class="btn small gold" id="addHymn">+ Add hymn</button>' : ''}</div>
+    <div class="hymnal-tools">${langSelect(langs, lang)}
+      <input type="search" id="hymnSearch" placeholder="Number or title…" autocomplete="off" aria-label="Search hymns"></div>
+    <p class="muted small" style="margin:6px 0 12px">${lang === 'en'
+      ? `${esc(english.name)}. 📝 words and 🎼 sheet music are shown for hymns in the public domain; the rest list their number and title.`
+      : `${esc(info.native)} hymns, each with its English hymn number and title.`}</p>
+    <div id="hymnList"></div></div>`;
+  const draw = (term = '') => {
+    const t = term.trim().toLowerCase();
+    const rows = list.filter((h) => !t || String(h.number) === t || String(h.english_number) === t || h.title.toLowerCase().includes(t) || (h.english_title || '').toLowerCase().includes(t));
+    let lastSec = '';
+    $('#hymnList').innerHTML = rows.length ? `<div class="card hymn-list">${rows.map((h) => {
+      const sec = lang === 'en' && !t ? sectionOf(h.number) : '';
+      const head = sec && sec !== lastSec ? `<div class="hymn-sec">${esc((lastSec = sec))}</div>` : '';
+      return `${head}<a class="hymn-row" href="#/hymnal/${lang}/${h.number}"><span class="hn">${h.number}</span>
+        <span class="ht"><b>${esc(h.title)}</b>${h.english_number ? `<span class="muted small">English #${h.english_number} · ${esc(h.english_title || '')}</span>` : ''}</span>
+        <span class="hb">${h.has_words ? '<span title="Words">📝</span>' : ''}${h.has_score || (h.english_number && enHymn(h.english_number)?.s) ? '<span title="Sheet music">🎼</span>' : ''}</span></a>`;
+    }).join('')}</div>`
+      : lang === 'en' ? '<div class="empty">No hymn matches that.</div>'
+      : `<div class="empty"><div style="font-size:2rem">🎵</div><b>No ${esc(info.native)} hymns yet</b>
+          <p>Most translated SDA hymnals are still under copyright, so hymns are added by moderators who have permission from the publisher, or when the words are in the public domain.</p>
+          ${isStaff() ? '<p>Use “+ Add hymn” to add one, with its English number.</p>' : '<p>Meanwhile, the English hymnal and its sheet music are ready to use.</p>'}
+          <a class="btn ghost" style="text-decoration:none" href="#/hymnal/en">Open the English hymnal</a></div>`;
+  };
+  draw();
+  $('#hymnSearch').oninput = (e) => draw(e.target.value);
+  $('#hymnLang').onchange = (e) => { location.hash = `#/hymnal/${e.target.value}`; };
+  const add = $('#addHymn');
+  if (add) add.onclick = () => hymnDialog(lang, info, null);
+}
+
+async function renderHymn(view, langs, lang, number) {
+  const info = langs.find((l) => l.code === lang);
+  let h;
+  if (lang === 'en') {
+    const e = enHymn(number);
+    if (!e) { location.hash = '#/hymnal/en'; return; }
+    h = { lang, number: e.n, title: e.t, verses: e.v || [], refrain: e.r || '', tune: e.s, abc: e.s ? `/hymnal/scores/en-${e.n}.abc` : null };
+  } else {
+    h = await api(`/hymns/${lang}/${number}`);
+    const e = h.english_number && enHymn(h.english_number);
+    if (e?.s) { h.abc = `/hymnal/scores/en-${e.n}.abc`; h.tune = e.s; }
+  }
+  const section = lang === 'en' ? english.sections.find((s) => number >= s.first && number <= s.last)?.title : '';
+  const hasMusic = Boolean(h.score_url || h.abc);
+  const others = lang === 'en' ? await api('/hymns/english/' + number).catch(() => []) : [];
+  const langName = (c) => langs.find((l) => l.code === c)?.native || c;
+  const words = h.verses.length ? h.verses.map((v, i) => `<div class="stanza"><span class="sn">${i + 1}</span><p>${esc(v).replace(/\n/g, '<br>')}</p></div>
+      ${h.refrain && i === 0 ? `<div class="stanza refrain"><span class="sn">R</span><p>${esc(h.refrain).replace(/\n/g, '<br>')}</p></div>` : ''}`).join('')
+    : `<div class="empty small-empty"><b>Words not shown</b><p>${lang === 'en'
+      ? `The words of this hymn are still under copyright, so only its number and title are listed here. You'll find it as hymn ${number} in your SDA Hymnal.`
+      : 'No words were added for this hymn yet.'}</p></div>`;
+  view.innerHTML = `<div class="page narrow hymn-page">
+    <div class="row"><a href="#/hymnal/${lang}" class="muted small" style="text-decoration:none">← ${esc(info.native)} hymnal</a><span class="spacer"></span>
+      ${isStaff() && lang !== 'en' ? '<button class="btn small ghost" id="editHymn">Edit</button>' : ''}</div>
+    <div class="hymn-head"><span class="hymn-num">${h.number}</span><div><h2>${esc(h.title)}</h2>
+      ${section ? `<div class="muted small">${esc(section)}</div>` : ''}
+      ${h.english_number ? `<a class="en-ref" href="#/hymnal/en/${h.english_number}">🇬🇧 English #${h.english_number} · ${esc(h.english_title || '')}</a>` : ''}</div></div>
+    ${others.length ? `<div class="also-in">Also in: ${others.map((o) => `<a href="#/hymnal/${o.lang}/${o.number}">${esc(langName(o.lang))} #${o.number}</a>`).join(' · ')}</div>` : ''}
+    <div class="seg hymn-tabs"><a href="#" data-tab="words" class="active">📝 Words</a><a href="#" data-tab="music" class="${hasMusic ? '' : 'dim'}">🎼 Sheet music</a></div>
+    <div id="hymnWords">${words}</div>
+    <div id="hymnMusic" hidden></div>
+    <div class="row chapter-nav">
+      ${number > 1 && lang === 'en' ? `<a class="btn ghost small" href="#/hymnal/en/${number - 1}">‹ ${number - 1}</a>` : '<span></span>'}<span class="spacer"></span>
+      ${lang === 'en' && number < english.hymns.length ? `<a class="btn ghost small" href="#/hymnal/en/${number + 1}">${number + 1} ›</a>` : ''}</div>
+    ${h.source ? `<p class="muted small">Source: ${esc(h.source)}</p>` : ''}</div>`;
+  const tabs = view.querySelectorAll('.hymn-tabs a');
+  tabs.forEach((a) => (a.onclick = (e) => {
+    e.preventDefault();
+    tabs.forEach((x) => x.classList.toggle('active', x === a));
+    const music = a.dataset.tab === 'music';
+    $('#hymnWords').hidden = music; $('#hymnMusic').hidden = !music;
+    if (music && !$('#hymnMusic').dataset.done) showMusic($('#hymnMusic'), h, lang, number);
+  }));
+  if (new URLSearchParams(location.hash.split('?')[1] || '').get('music')) tabs[1].click();
+  const edit = $('#editHymn');
+  if (edit) edit.onclick = () => hymnDialog(lang, info, h);
+}
+
+let abcjsLoading = null;
+function loadAbcjs() {
+  if (window.ABCJS) return Promise.resolve(window.ABCJS);
+  abcjsLoading ||= new Promise((ok, fail) => {
+    const s = document.createElement('script');
+    s.src = '/vendor/abcjs-6.7.2.min.js';
+    s.onload = () => ok(window.ABCJS);
+    s.onerror = () => { abcjsLoading = null; fail(new Error('Could not load the music viewer.')); };
+    document.head.append(s);
+  });
+  return abcjsLoading;
+}
+
+async function showMusic(box, h, lang, number) {
+  box.dataset.done = '1';
+  const hymnary = `https://hymnary.org/search?qu=${encodeURIComponent(`${h.english_title || h.title}`)}`;
+  const parts = [];
+  if (h.score_url) {
+    parts.push(h.score_type === 'pdf'
+      ? `<div class="card"><b>Sheet music (PDF)</b><div class="muted small" style="margin:4px 0 10px">Added for this ${esc(lang === 'en' ? '' : 'language’s ')}hymn.</div><a class="btn" style="text-decoration:none" href="${h.score_url}" target="_blank" rel="noopener">Open sheet music ↗</a></div>`
+      : `<a href="${h.score_url}" target="_blank" rel="noopener"><img class="score-img" src="${h.score_url}" alt="Sheet music for ${esc(h.title)}"></a>`);
+  }
+  if (h.abc) parts.push(`<div class="score-note muted small">${lang === 'en' ? '' : `Music from English #${h.english_number}. `}Public-domain setting${h.tune && h.tune !== 'score' ? `, tune “${esc(h.tune)}”` : ''}, from the Open Hymnal Project. Your hymnal may use a different tune or key.</div>
+    <div class="score-actions"><button class="btn ghost small" data-zoom="-1">A−</button><button class="btn ghost small" data-zoom="1">A+</button></div>
+    <div class="score" id="score"><div class="empty">Drawing the music…</div></div>`);
+  if (!parts.length) parts.push(`<div class="empty small-empty"><b>No sheet music here yet</b><p>We only show scores that are in the public domain or shared with permission.${isStaff() && lang !== 'en' ? ' You can upload a score with “Edit”.' : ''}</p>
+    <a class="btn ghost small" style="text-decoration:none" href="${hymnary}" target="_blank" rel="noopener">Look for it on Hymnary.org ↗</a></div>`);
+  box.innerHTML = parts.join('');
+  if (!h.abc) return;
+  try {
+    const [ABCJS, raw] = await Promise.all([loadAbcjs(), fetch(h.abc).then((r) => { if (!r.ok) throw new Error('Could not load the music.'); return r.text(); })]);
+    // Credits are shown above the score instead of inside it, where they get cut off on phones.
+    const credits = [...raw.matchAll(/^C:\s*(.+)$/gm)].map((m) => m[1].trim()).filter((c) => !/^copyright/i.test(c));
+    const text = raw.replace(/^[CS]:.*\n/gm, '');
+    if (credits.length) $('.score-note', box).insertAdjacentHTML('beforeend', `<div class="credits">${credits.map(esc).join('<br>')}</div>`);
+    let scale = window.innerWidth < 600 ? 0.9 : 1.15;
+    const draw = () => ABCJS.renderAbc('score', text, { responsive: 'resize', scale, staffwidth: Math.max(320, Math.min(760, box.clientWidth - 24)), add_classes: true, paddingleft: 4, paddingright: 4 });
+    draw();
+    box.querySelectorAll('[data-zoom]').forEach((b) => (b.onclick = () => { scale = Math.min(2, Math.max(0.6, scale + Number(b.dataset.zoom) * 0.15)); draw(); }));
+  } catch (err) {
+    $('#score', box).innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+  }
+}
+
+async function uploadHymn(method, path, fd) {
+  const res = await fetch('/api' + path, { method, body: fd, headers: { authorization: 'Bearer ' + state.token } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Could not save the hymn.');
+  return data;
+}
+
+function hymnDialog(lang, info, h) {
+  const dlg = document.createElement('dialog');
+  dlg.innerHTML = `<form><h3>${h ? 'Edit' : 'Add'} ${esc(info.native)} hymn</h3>
+    <p class="muted small">Only add words or music that are in the public domain, or that the publisher has allowed you to share.</p>
+    <div class="row"><label class="field" style="flex:1"><span>Hymn number</span><input type="number" name="number" min="1" max="2000" required value="${h?.number ?? ''}"></label>
+      <label class="field" style="flex:1"><span>English SDA Hymnal number</span><input type="number" name="english_number" min="1" max="695" value="${h?.english_number ?? ''}"></label></div>
+    <div class="muted small en-preview" id="enPreview"></div>
+    <label class="field"><span>Title</span><input type="text" name="title" required maxlength="160" value="${esc(h?.title || '')}"></label>
+    <label class="field"><span>Words (leave a blank line between verses)</span><textarea name="words" rows="8">${esc((h?.verses || []).join('\n\n'))}</textarea></label>
+    <label class="field"><span>Refrain / chorus (optional)</span><textarea name="refrain" rows="3">${esc(h?.refrain || '')}</textarea></label>
+    <label class="field"><span>Sheet music (optional): picture or PDF</span><input type="file" name="score" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
+    ${h?.score_url ? '<label class="row small" style="gap:6px;margin:-6px 0 10px"><input type="checkbox" name="remove_score" value="1"> Remove the current sheet music</label>' : ''}
+    <label class="field"><span>Source and permission</span><input type="text" name="source" required maxlength="300" placeholder="e.g. Nyimbo za Kristo, used with permission of …" value="${esc(h?.source || '')}"></label>
+    <div class="row">${h ? '<button class="btn danger small" type="button" id="delHymn">Delete</button>' : ''}<span class="spacer"></span>
+      <button class="btn ghost" type="button" id="cancelHymn">Cancel</button><button class="btn">${h ? 'Save' : 'Add hymn'}</button></div></form>`;
+  document.body.append(dlg); dlg.showModal();
+  const form = $('form', dlg);
+  const preview = () => {
+    const e = enHymn(form.english_number.value);
+    $('#enPreview', dlg).textContent = form.english_number.value ? (e ? `English #${e.n}: ${e.t}` : 'No English hymn with that number.') : '';
+  };
+  form.english_number.oninput = preview; preview();
+  $('#cancelHymn', dlg).onclick = () => dlg.close();
+  dlg.onclose = () => dlg.remove();
+  const del = $('#delHymn', dlg);
+  if (del) del.onclick = async () => {
+    if (!confirm(`Delete hymn ${h.number}?`)) return;
+    try { await api('/hymns/' + h.id, { method: 'DELETE' }); languages = null; dlg.close(); location.hash = `#/hymnal/${lang}`; } catch (err) { toast(err.message, true); }
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    if (!fd.get('score')?.size) fd.delete('score');
+    fd.set('lang', lang);
+    try {
+      const saved = await uploadHymn(h ? 'PUT' : 'POST', h ? '/hymns/' + h.id : '/hymns', fd);
+      languages = null;
+      dlg.close(); toast(h ? 'Hymn saved.' : 'Hymn added.');
+      const target = `#/hymnal/${lang}/${saved.number}`;
+      if (location.hash === target) window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = target;
+    } catch (err) { toast(err.message, true); }
+  };
+}
