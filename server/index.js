@@ -345,7 +345,10 @@ app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.get(/^\/(?!api|socket\.io|media).*/, (req, res) => res.sendFile(fileURLToPath(new URL('../public/index.html', import.meta.url))));
 
 // ---------- realtime ----------
-const server = http.createServer(app);
+// Node cuts off any request that takes longer than 5 minutes by default, which
+// killed big video uploads on slow mobile data. Allow up to 2 hours. (This must be
+// passed here: changing server.requestTimeout afterwards has no effect.)
+const server = http.createServer({ requestTimeout: Number(process.env.REQUEST_TIMEOUT_MS) || 2 * 60 * 60 * 1000 }, app);
 const io = new Server(server);
 
 io.use((socket, next) => {

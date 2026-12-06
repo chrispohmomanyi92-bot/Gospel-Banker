@@ -598,7 +598,9 @@ async function renderUpload(view) {
         <datalist id="speakerList">${speakers.map((s) => `<option value="${esc(s.name)}">`).join('')}</datalist></label>
       <div class="field"><span>Topics</span><div id="topicPick"></div></div>
       <label class="field"><span>Description</span><textarea name="description" placeholder="What is it about? Church, event, Bible texts…"></textarea></label>
-      <div id="progress" hidden style="margin-bottom:12px"><div class="bar"><div id="barFill"></div></div><div class="muted small" id="pctText"></div></div>
+      <div id="progress" hidden style="margin-bottom:12px"><div class="bar"><div id="barFill"></div></div><div class="muted small" id="pctText"></div>
+        <div class="muted small">Keep this page open until it finishes. Leaving the app or locking your phone can stop the upload.</div></div>
+      <div id="upError" class="card" hidden style="border-color:var(--danger,#b3261e);color:var(--danger,#b3261e);margin-bottom:12px"></div>
       <button class="btn gold" id="upBtn" style="width:100%">${staff ? 'Publish' : 'Upload for review'}</button></form></div>`;
   const topics = topicPicker($('#topicPick'), allTopics);
   let thumbBlob = null, duration = 0, kind = 'video';
@@ -637,19 +639,40 @@ async function renderUpload(view) {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/videos');
     xhr.setRequestHeader('authorization', 'Bearer ' + state.token);
-    $('#progress').hidden = false; $('#upBtn').disabled = true;
+    $('#progress').hidden = false; $('#upBtn').disabled = true; $('#upError').hidden = true;
+    $('#barFill').style.width = '0%'; $('#pctText').textContent = 'Starting upload…';
+    // Warn before leaving the page mid-upload, which would cancel it.
+    const stay = (ev) => { ev.preventDefault(); ev.returnValue = ''; };
+    window.addEventListener('beforeunload', stay);
+    const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
     xhr.upload.onprogress = (ev) => {
       if (!ev.lengthComputable) return;
       const pct = Math.round((ev.loaded / ev.total) * 100);
-      $('#barFill').style.width = pct + '%'; $('#pctText').textContent = pct < 100 ? `Uploading… ${pct}%` : 'Processing…';
+      $('#barFill').style.width = pct + '%';
+      $('#pctText').textContent = pct < 100 ? `Uploading… ${pct}% (${mb(ev.loaded)} of ${mb(ev.total)} MB)` : 'Processing…';
+    };
+    // A failed upload stays on screen (not just a quick pop-up), with the reason.
+    const failed = (msg) => {
+      window.removeEventListener('beforeunload', stay);
+      $('#upBtn').disabled = false; $('#progress').hidden = true;
+      $('#upError').hidden = false; $('#upError').textContent = '⚠️ ' + msg;
+      $('#upError').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      toast(msg, true);
     };
     xhr.onload = () => {
       let data = {};
       try { data = JSON.parse(xhr.responseText); } catch {}
-      if (xhr.status >= 200 && xhr.status < 300) { toast(data.message); location.hash = '#/videos/watch/' + data.video.id; }
-      else { toast(data.error || 'Upload failed', true); $('#upBtn').disabled = false; $('#progress').hidden = true; }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        window.removeEventListener('beforeunload', stay);
+        toast(data.message); location.hash = '#/videos/watch/' + data.video.id; return;
+      }
+      failed(data.error || (xhr.status === 413 ? 'That file is too big for the server.'
+        : [408, 502, 503, 504].includes(xhr.status) ? 'The upload took too long and was cut off. Please try again on a faster connection (Wi-Fi).'
+        : xhr.status === 401 ? 'You were signed out. Please sign in again and retry.'
+        : `Upload failed (error ${xhr.status}). Please try again.`));
     };
-    xhr.onerror = () => { toast('Upload failed. Check your connection.', true); $('#upBtn').disabled = false; };
+    xhr.onerror = () => failed('The upload stopped: the internet connection dropped or the app was closed. Please keep the page open and try again.');
+    xhr.onabort = () => failed('The upload was cancelled.');
     xhr.send(fd);
   };
 }
