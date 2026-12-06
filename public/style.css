@@ -585,3 +585,13 @@ main#view { padding-bottom: 72px; }
 .tp-hint { margin-top: 4px; }
 .vtopics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .vtopics .chip { font-size: .82rem; padding: 4px 10px; }
+
+/* Upload progress that follows you around the app */
+.up-pill { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 60; width: min(92vw, 420px);
+  background: var(--surface); color: var(--ink); border: 1px solid var(--gold); border-radius: 14px; box-shadow: var(--shadow); padding: 10px 14px; }
+.up-pill.bad { border-color: var(--danger); }
+.up-pill-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 6px; }
+.up-pill .bar { margin-bottom: 4px; }
+.up-pill .bar > div { height: 100%; background: var(--gold); border-radius: inherit; transition: width .3s; }
+.up-pill .row { margin-top: 6px; }
+@media (min-width: 900px) { .up-pill { bottom: 20px; left: auto; right: 20px; transform: none; } }

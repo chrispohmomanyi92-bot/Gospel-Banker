@@ -86,7 +86,9 @@ export function topicPicker(root, all, initial = []) {
     if (!o || picked.length >= MAX_TOPICS) return;
     picked.push(o.add ? { label: o.add, icon: '🏷️' } : o.t);
     input.value = ''; hi = 0;
-    drawChips(); drawList(); input.focus();
+    // Close the list after a pick so it doesn't cover the rest of the form;
+    // typing or tapping the box opens it again.
+    drawChips(); input.focus(); list.hidden = true;
   };
   box.onclick = (e) => {
     const chip = e.target.closest('.tp-chip');
@@ -96,6 +98,7 @@ export function topicPicker(root, all, initial = []) {
   list.onmousedown = (e) => e.preventDefault(); // keep focus in the input
   list.onclick = (e) => { const b = e.target.closest('[data-o]'); if (b) choose(options[Number(b.dataset.o)]); };
   input.onfocus = () => drawList();
+  input.onclick = () => drawList();
   input.oninput = () => { hi = 0; drawList(); };
   input.onblur = () => { list.hidden = true; };
   input.onkeydown = (e) => {
@@ -599,7 +602,7 @@ async function renderUpload(view) {
       <div class="field"><span>Topics</span><div id="topicPick"></div></div>
       <label class="field"><span>Description</span><textarea name="description" placeholder="What is it about? Church, event, Bible texts…"></textarea></label>
       <div id="progress" hidden style="margin-bottom:12px"><div class="bar"><div id="barFill"></div></div><div class="muted small" id="pctText"></div>
-        <div class="muted small">Keep this page open until it finishes. Leaving the app or locking your phone can stop the upload.</div></div>
+        <div class="muted small">You can keep using the app while it uploads. If the connection drops it carries on by itself. If the app is closed, choose the same file again to continue where it stopped.</div></div>
       <div id="upError" class="card" hidden style="border-color:var(--danger,#b3261e);color:var(--danger,#b3261e);margin-bottom:12px"></div>
       <button class="btn gold" id="upBtn" style="width:100%">${staff ? 'Publish' : 'Upload for review'}</button></form></div>`;
   const topics = topicPicker($('#topicPick'), allTopics);
@@ -629,52 +632,179 @@ async function renderUpload(view) {
   $('#upForm').onsubmit = (e) => {
     e.preventDefault();
     if (!topics.count()) { toast('Please pick at least one topic.', true); topics.focus(); return; }
-    const fd = new FormData();
+    if (activeUpload) { toast('Another upload is still going. Please wait for it to finish.', true); return; }
     const form = e.target;
-    for (const k of ['title', 'speaker', 'description']) fd.append(k, form[k].value);
-    fd.append('topics', JSON.stringify(topics.get()));
-    fd.append('duration', String(duration || 0));
-    if (thumbBlob) fd.append('thumb', thumbBlob, 'thumb.jpg');
-    fd.append('media', fileInput.files[0]);
+    const fields = { title: form.title.value, speaker: form.speaker.value, description: form.description.value, topics: JSON.stringify(topics.get()), duration: String(duration || 0) };
+    $('#upBtn').disabled = true; $('#upError').hidden = true;
+    startUpload({ file: fileInput.files[0], fields, thumbBlob, what: kindOf(kind).one });
+  };
+  // Show a partly uploaded file as such, so people know it will carry on.
+  const oldChange = fileInput.onchange;
+  fileInput.onchange = async () => {
+    await oldChange();
+    const f = fileInput.files[0];
+    const id = f && savedUploadId(f);
+    if (!id) return;
+    const st = await api('/uploads/' + id).catch(() => null);
+    if (st && st.received > 0) $('#fileInfo').textContent += ` · ${Math.floor((st.received / st.size) * 100)}% already uploaded, it will carry on from there`;
+  };
+  if (activeUpload) showProgress();
+}
+
+// ---------------- uploads in pieces ----------------
+// The file goes up in small pieces. If the connection drops, the piece in flight
+// is retried until it gets through; if the app closes, choosing the same file
+// again carries on from what the server already has. The upload keeps going
+// while you move around the app, with a small progress bar at the bottom.
+let activeUpload = null;
+const fileKey = (f) => `gb_upload_${f.name}_${f.size}_${f.lastModified}`;
+const savedUploadId = (f) => { try { return localStorage.getItem(fileKey(f)); } catch { return null; } };
+const mbText = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const timeText = (s) => (s < 60 ? `${Math.max(1, Math.round(s))} sec` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} hours`);
+
+function sendPiece(id, offset, blob, onProgress) {
+  return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/videos');
+    xhr.open('PUT', `/api/uploads/${id}?offset=${offset}`);
     xhr.setRequestHeader('authorization', 'Bearer ' + state.token);
-    $('#progress').hidden = false; $('#upBtn').disabled = true; $('#upError').hidden = true;
-    $('#barFill').style.width = '0%'; $('#pctText').textContent = 'Starting upload…';
-    // Warn before leaving the page mid-upload, which would cancel it.
-    const stay = (ev) => { ev.preventDefault(); ev.returnValue = ''; };
-    window.addEventListener('beforeunload', stay);
-    const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
-    xhr.upload.onprogress = (ev) => {
-      if (!ev.lengthComputable) return;
-      const pct = Math.round((ev.loaded / ev.total) * 100);
-      $('#barFill').style.width = pct + '%';
-      $('#pctText').textContent = pct < 100 ? `Uploading… ${pct}% (${mb(ev.loaded)} of ${mb(ev.total)} MB)` : 'Processing…';
-    };
-    // A failed upload stays on screen (not just a quick pop-up), with the reason.
-    const failed = (msg) => {
-      window.removeEventListener('beforeunload', stay);
-      $('#upBtn').disabled = false; $('#progress').hidden = true;
-      $('#upError').hidden = false; $('#upError').textContent = '⚠️ ' + msg;
-      $('#upError').scrollIntoView({ behavior: 'smooth', block: 'center' });
-      toast(msg, true);
-    };
+    xhr.setRequestHeader('content-type', 'application/octet-stream');
+    xhr.timeout = 120000; // a piece stuck for 2 minutes is retried
+    xhr.upload.onprogress = (ev) => onProgress(ev.loaded);
     xhr.onload = () => {
       let data = {};
       try { data = JSON.parse(xhr.responseText); } catch {}
-      if (xhr.status >= 200 && xhr.status < 300) {
-        window.removeEventListener('beforeunload', stay);
-        toast(data.message); location.hash = '#/videos/watch/' + data.video.id; return;
-      }
-      failed(data.error || (xhr.status === 413 ? 'That file is too big for the server.'
-        : [408, 502, 503, 504].includes(xhr.status) ? 'The upload took too long and was cut off. Please try again on a faster connection (Wi-Fi).'
-        : xhr.status === 401 ? 'You were signed out. Please sign in again and retry.'
-        : `Upload failed (error ${xhr.status}). Please try again.`));
+      resolve({ status: xhr.status, data });
     };
-    xhr.onerror = () => failed('The upload stopped: the internet connection dropped or the app was closed. Please keep the page open and try again.');
-    xhr.onabort = () => failed('The upload was cancelled.');
-    xhr.send(fd);
+    xhr.onerror = xhr.ontimeout = () => reject(new Error('network'));
+    xhr.send(blob);
+  });
+}
+
+function pill() {
+  let el = document.getElementById('upPill');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'upPill'; el.className = 'up-pill';
+    document.body.appendChild(el);
+    el.onclick = (e) => { if (e.target.closest('[data-close]')) el.remove(); };
+  }
+  return el;
+}
+function showProgress() {
+  const u = activeUpload;
+  if (!u) return;
+  const pct = u.size ? Math.floor((u.sent / u.size) * 100) : 0;
+  const line = u.error ? '⚠️ ' + u.error
+    : u.waiting ? `📶 Connection lost at ${pct}%. Trying again${u.waiting > 0 ? ` in ${u.waiting} sec` : '…'}`
+    : u.sent >= u.size ? 'Finishing…'
+    : `Uploading… ${pct}% (${mbText(u.sent)} of ${mbText(u.size)} MB)${u.rate ? ` · ${mbText(u.rate)} MB/s · about ${timeText((u.size - u.sent) / u.rate)} left` : ''}`;
+  const el = pill();
+  el.classList.toggle('bad', Boolean(u.error || u.waiting));
+  el.innerHTML = `<div class="up-pill-title">⬆ ${esc(u.title)}</div><div class="bar"><div style="width:${pct}%"></div></div><div class="small">${esc(line)}</div>
+    ${u.error ? '<button class="btn small ghost" data-close>Close</button>' : ''}`;
+  // The upload page shows the same progress inline, so the bar is only needed elsewhere.
+  el.hidden = Boolean($('#progress'));
+  if ($('#progress')) {
+    $('#progress').hidden = Boolean(u.error); $('#barFill').style.width = pct + '%'; $('#pctText').textContent = line;
+    $('#upBtn').disabled = !u.error;
+    if (u.error) { $('#upError').hidden = false; $('#upError').textContent = '⚠️ ' + u.error; }
+  }
+}
+const warnLeave = (ev) => { ev.preventDefault(); ev.returnValue = ''; };
+
+async function startUpload({ file, fields, thumbBlob, what }) {
+  const u = activeUpload = { title: fields.title, size: file.size, sent: 0, rate: 0, waiting: 0, error: '' };
+  window.addEventListener('beforeunload', warnLeave);
+  // Keep the screen on while uploading; a locked phone stops uploads.
+  let lock = null;
+  const getLock = async () => { try { lock = await navigator.wakeLock?.request('screen'); } catch {} };
+  const relock = () => { if (document.visibilityState === 'visible' && activeUpload === u) getLock(); };
+  getLock(); document.addEventListener('visibilitychange', relock);
+  const finish = (error) => {
+    window.removeEventListener('beforeunload', warnLeave);
+    document.removeEventListener('visibilitychange', relock);
+    try { lock?.release(); } catch {}
+    if (error) { u.error = error; showProgress(); } else pill().remove();
+    activeUpload = null;
   };
+  showProgress();
+  try {
+    // 1. Start, or carry on with what the server already has for this file.
+    let id = savedUploadId(file), received = 0;
+    if (id) {
+      const st = await api('/uploads/' + id).catch(() => null);
+      if (st) received = st.received; else id = null;
+    }
+    if (!id) {
+      ({ id } = await api('/uploads', { method: 'POST', body: { name: file.name, size: file.size, type: file.type } }));
+      try { localStorage.setItem(fileKey(file), id); } catch {}
+    }
+    // 2. Send the rest in pieces. Pieces grow on a good connection and shrink on a bad one.
+    let piece = 1024 * 1024, delay = 2;
+    const samples = [];
+    u.sent = received; showProgress();
+    while (received < file.size) {
+      if (!navigator.onLine) { u.waiting = -1; showProgress(); await new Promise((r) => window.addEventListener('online', r, { once: true })); }
+      const blob = file.slice(received, Math.min(received + piece, file.size));
+      const t0 = Date.now();
+      let res;
+      try {
+        res = await sendPiece(id, received, blob, (n) => { u.sent = received + n; showProgress(); });
+      } catch {
+        // Connection dropped: wait a little longer each time (up to 30 s), or until we're back online.
+        piece = Math.max(256 * 1024, piece / 2);
+        for (u.waiting = delay; u.waiting > 0; u.waiting--) {
+          showProgress();
+          if (await Promise.race([sleep(1000).then(() => false), new Promise((r) => window.addEventListener('online', () => r(true), { once: true }))])) break;
+        }
+        u.waiting = 0; delay = Math.min(delay * 2, 30);
+        const st = await api('/uploads/' + id).catch(() => null);
+        if (st) received = st.received;
+        u.sent = received;
+        continue;
+      }
+      if (res.status === 409) { received = res.data.received; u.sent = received; continue; }
+      if (res.status === 404) { try { localStorage.removeItem(fileKey(file)); } catch {} throw new Error(res.data.error || 'That upload expired. Please choose the file again.'); }
+      if (res.status === 401) throw new Error('You were signed out. Please sign in again; choosing the same file will carry on from where it stopped.');
+      if (res.status >= 400) {
+        // Server or proxy trouble: treat like a dropped connection.
+        if (res.status >= 500 || res.status === 408) { await sleep(delay * 1000); delay = Math.min(delay * 2, 30); continue; }
+        throw new Error(res.data.error || `Upload failed (error ${res.status}).`);
+      }
+      received = res.data.received; u.sent = received; delay = 2;
+      samples.push([blob.size, Date.now() - t0]); if (samples.length > 5) samples.shift();
+      u.rate = samples.reduce((a, s) => a + s[0], 0) / (samples.reduce((a, s) => a + s[1], 0) / 1000 || 1);
+      if (Date.now() - t0 < 8000) piece = Math.min(piece * 2, 8 * 1024 * 1024 - 1024);
+      else if (Date.now() - t0 > 30000) piece = Math.max(256 * 1024, piece / 2);
+      showProgress();
+    }
+    // 3. All there: publish it with its title and topics.
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+    fd.append('upload_id', id);
+    if (thumbBlob) fd.append('thumb', thumbBlob, 'thumb.jpg');
+    let data, res;
+    for (let tries = 0; ; tries++) {
+      try {
+        res = await fetch('/api/videos', { method: 'POST', headers: { authorization: 'Bearer ' + state.token }, body: fd });
+        data = await res.json().catch(() => ({}));
+        break;
+      } catch { if (tries > 5) throw new Error('Could not reach the server to finish. Choose the same file again to retry; it is already uploaded.'); await sleep(3000); }
+    }
+    if (!res.ok) throw new Error((data.error || 'Upload failed.') + ' Your file is saved: fix this and choose the same file again, it will not upload again.');
+    try { localStorage.removeItem(fileKey(file)); } catch {}
+    finish();
+    toast(data.message || `Your ${what} is uploaded.`);
+    if (location.hash.startsWith('#/videos/upload')) location.hash = '#/videos/watch/' + data.video.id;
+    else {
+      const el = pill();
+      el.classList.remove('bad');
+      el.innerHTML = `<div class="up-pill-title">✓ Uploaded: ${esc(u.title)}</div><div class="row"><a class="btn small" href="#/videos/watch/${data.video.id}" data-close>View</a><button class="btn small ghost" data-close>Close</button></div>`;
+    }
+  } catch (err) {
+    finish(err.message || 'Upload failed.');
+  }
 }
 
 export async function pendingVideosHtml() {
