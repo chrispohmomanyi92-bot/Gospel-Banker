@@ -64,6 +64,7 @@ function renderAuth(mode = 'login') {
              <label class="field"><span>Headline (optional), e.g. "Teacher · Pathfinder leader"</span><input type="text" name="headline"></label>` : ''}
     <button class="btn gold" style="width:100%">${reg ? 'Create account' : 'Sign in'}</button>
     <div class="switch">${reg ? 'Already have an account?' : 'New here?'} <button type="button" id="switchMode">${reg ? 'Sign in' : 'Create an account'}</button></div>
+    <div class="small muted" style="text-align:center;margin-top:10px">${reg ? 'By creating an account you agree to our ' : ''}<a href="/privacy" target="_blank" rel="noopener">Privacy policy</a></div>
   </form></div>`;
   $('#switchMode').onclick = () => renderAuth(reg ? 'login' : 'register');
   $('#authForm').onsubmit = async (e) => {
@@ -710,11 +711,29 @@ async function renderProfile(view, userId) {
     <label class="field"><span>About you</span><textarea name="bio">${esc(u.bio)}</textarea></label>
     <div class="profile-actions"><button class="btn">Save</button><a class="btn ghost" href="#/videos/channel/${u.id}">🎬 My channel</a><a class="btn ghost" href="#/stores/mine">🛍️ My stores</a><a class="btn ghost" href="#/jobs/cv">📄 My CV & job applications</a></div>
     <button type="button" class="btn ghost signout" id="logoutBtn">↪ Sign out</button></form>
+    <div class="card small muted account-links"><a href="/privacy" target="_blank" rel="noopener">Privacy policy</a> · <button type="button" class="linkbtn danger-text" id="deleteAccountBtn">Delete my account</button></div>
     <div class="card small muted">🛡️ To keep this a safe place, messages, posts and comments are checked for abusive language${state.aiModeration ? ' by an AI filter' : ''}. Mild words are hidden; threats and harassment are blocked, and repeat offenders are muted.</div></div>`;
   $('#logoutBtn').onclick = logout;
+  $('#deleteAccountBtn').onclick = openDeleteAccount;
   $('#profileForm').onsubmit = async (e) => {
     e.preventDefault();
     try { const r = await api('/me', { method: 'PATCH', body: Object.fromEntries(new FormData(e.target)) }); state.user = r.user; toast('Profile saved'); }
+    catch (err) { toast(err.message, true); }
+  };
+}
+
+function openDeleteAccount() {
+  const dlg = document.createElement('dialog');
+  dlg.innerHTML = `<form method="dialog" id="delForm"><h3>Delete your account?</h3>
+    <p class="small">This removes your profile, posts, comments, chat messages, videos, stores, CV and job applications for good. It cannot be undone.</p>
+    <label class="field"><span>Type your password to confirm</span><input type="password" name="password" autocomplete="current-password" required></label>
+    <div class="row" style="justify-content:flex-end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn danger" value="ok">Delete for good</button></div></form>`;
+  document.body.appendChild(dlg); dlg.showModal();
+  dlg.onclose = async () => {
+    const { password } = Object.fromEntries(new FormData($('form', dlg)));
+    dlg.remove();
+    if (dlg.returnValue !== 'ok') return;
+    try { await api('/me', { method: 'DELETE', body: { password } }); logout(); toast('Your account has been deleted.'); }
     catch (err) { toast(err.message, true); }
   };
 }

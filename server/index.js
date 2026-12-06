@@ -23,6 +23,9 @@ seedIfEmpty();
 
 const app = express();
 app.use(express.json({ limit: '200kb' }));
+// Digital Asset Links: proves to Android that the Google Play app belongs to this site.
+app.use('/.well-known', express.static(fileURLToPath(new URL('../public/.well-known', import.meta.url))));
+app.get(['/privacy', '/delete-account'], (req, res) => res.sendFile(fileURLToPath(new URL('../public/privacy.html', import.meta.url))));
 app.use(express.static(fileURLToPath(new URL('../public', import.meta.url))));
 
 // ---------- helpers ----------
@@ -101,6 +104,39 @@ app.patch('/api/me', auth, wrap(async (req, res) => {
   q('UPDATE users SET display_name = COALESCE(?, display_name), headline = COALESCE(?, headline), church = COALESCE(?, church), bio = COALESCE(?, bio) WHERE id = ?')
     .run(display_name ?? null, headline ?? null, church ?? null, bio ?? null, req.user.id);
   res.json({ user: publicUser(userById(req.user.id)) });
+}));
+
+// Delete your own account and what you posted (Google Play requires this in-app).
+// Walks every table that points at users: rows that must have an owner are deleted,
+// optional links are cleared, and ON DELETE CASCADE handles the rest.
+function deleteAccount(uid) {
+  const tables = q("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name);
+  const links = [];
+  for (const t of tables) {
+    const cols = Object.fromEntries(q(`PRAGMA table_info("${t}")`).all().map((c) => [c.name, c]));
+    for (const fk of q(`PRAGMA foreign_key_list("${t}")`).all()) {
+      if (fk.table === 'users' && !['CASCADE', 'SET NULL'].includes(fk.on_delete)) links.push({ t, col: fk.from, required: !!cols[fk.from]?.notnull });
+    }
+  }
+  db.exec('BEGIN');
+  try {
+    for (const l of links.filter((l) => !l.required)) q(`UPDATE "${l.t}" SET "${l.col}" = NULL WHERE "${l.col}" = ?`).run(uid);
+    for (const l of links.filter((l) => l.required)) q(`DELETE FROM "${l.t}" WHERE "${l.col}" = ?`).run(uid);
+    q('DELETE FROM users WHERE id = ?').run(uid);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+app.delete('/api/me', auth, wrap(async (req, res) => {
+  const { password } = req.body || {};
+  const user = userById(req.user.id);
+  if (!bcrypt.compareSync(password || '', user.password_hash)) return res.status(403).json({ error: 'That password is not right.' });
+  if (user.role === 'admin' && q("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get().n < 2) {
+    return res.status(400).json({ error: 'You are the only admin. Make someone else an admin before deleting your account.' });
+  }
+  deleteAccount(user.id);
+  io.in(`user:${user.id}`).disconnectSockets(true);
+  res.json({ ok: true });
 }));
 
 app.get('/api/users', auth, (req, res) => {
