@@ -18,6 +18,8 @@ export async function hymnLanguages() {
   return languages;
 }
 export const savedLang = () => { try { return localStorage.getItem(LANG_KEY) || 'en'; } catch { return 'en'; } };
+// Languages that have hymns uploaded. English always has the bundled hymnal.
+const available = (langs) => langs.filter((l) => l.code === 'en' || l.count > 0);
 const saveLang = (l) => { try { localStorage.setItem(LANG_KEY, l); } catch {} };
 const enHymn = (n) => english?.hymns.find((h) => h.n === Number(n));
 // The bundled English hymns with the ones admins added or filled in on top.
@@ -32,16 +34,20 @@ async function englishList() {
 }
 
 // Language picker used on the home screen and on the hymnal pages.
-export function langSelect(langs, current, id = 'hymnLang') {
-  return `<select id="${id}" class="lang-select" aria-label="Hymnal language">${langs.map((l) =>
-    `<option value="${l.code}" ${l.code === current ? 'selected' : ''} title="${esc(l.name)}">${esc(l.native)}${l.code !== 'en' && l.count ? ` (${l.count})` : ''}</option>`).join('')}</select>`;
+// Members only see languages that have hymns; admins also get the empty ones, to add the first hymn.
+export function langSelect(langs, current, id = 'hymnLang', { forStaff = false } = {}) {
+  const opt = (l) => `<option value="${l.code}" ${l.code === current ? 'selected' : ''} title="${esc(l.name)}">${esc(l.native)}${l.code !== 'en' && l.count ? ` (${l.count})` : ''}</option>`;
+  const empty = langs.filter((l) => !available(langs).includes(l));
+  return `<select id="${id}" class="lang-select" aria-label="Hymnal language">${available(langs).map(opt).join('')}${
+    forStaff && empty.length ? `<optgroup label="Add a language (no hymns yet)">${empty.map(opt).join('')}</optgroup>` : ''}</select>`;
 }
 
 export async function renderHymnal(view, args) {
   const [langArg, numArg] = args;
   const [langs] = await Promise.all([hymnLanguages(), englishHymnal()]);
-  const lang = langs.some((l) => l.code === langArg) ? langArg : null;
-  if (!lang) { location.hash = `#/hymnal/${savedLang()}`; return; }
+  const usable = isStaff() ? langs : available(langs);
+  const lang = usable.some((l) => l.code === langArg) ? langArg : null;
+  if (!lang) { const s = savedLang(); location.hash = `#/hymnal/${usable.some((l) => l.code === s) && s !== langArg ? s : 'en'}`; return; }
   saveLang(lang);
   if (numArg) return renderHymn(view, langs, lang, Number(numArg));
   return renderList(view, langs, lang);
@@ -55,7 +61,7 @@ async function renderList(view, langs, lang) {
     <a href="#/feed" class="muted small" style="text-decoration:none">← Home</a>
     <div class="row" style="margin:6px 0 4px;flex-wrap:wrap;gap:8px"><h2 style="flex:1;margin:0;min-width:180px">🎵 SDA Hymnal</h2>
       ${isStaff() ? '<button class="btn small gold" id="addHymn">+ Add hymn</button>' : ''}</div>
-    <div class="hymnal-tools">${langSelect(langs, lang)}
+    <div class="hymnal-tools">${langSelect(langs, lang, 'hymnLang', { forStaff: isStaff() })}
       <input type="search" id="hymnSearch" placeholder="Number or title…" autocomplete="off" aria-label="Search hymns"></div>
     <p class="muted small" style="margin:6px 0 12px">${lang === 'en'
       ? `${esc(english.name)}. 📝 words and 🎼 sheet music are shown for hymns in the public domain; the rest list their number and title.`
