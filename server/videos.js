@@ -3,7 +3,7 @@
 import express from 'express';
 import multer from 'multer';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, unlinkSync } from 'node:fs';
+import { mkdirSync, unlinkSync, statSync, appendFileSync, writeFileSync, renameSync, readdirSync } from 'node:fs';
 import { join, extname, resolve } from 'node:path';
 import { db } from './db.js';
 import { isCountry } from '../public/countries.js';
@@ -125,7 +125,8 @@ const VIDEO_DIR = join(MEDIA_DIR, 'videos');
 const THUMB_DIR = join(MEDIA_DIR, 'thumbs');
 const AUDIO_DIR = join(MEDIA_DIR, 'audio');
 const FILE_DIR = join(MEDIA_DIR, 'files');
-for (const d of [VIDEO_DIR, THUMB_DIR, AUDIO_DIR, FILE_DIR]) mkdirSync(d, { recursive: true });
+const TMP_DIR = join(MEDIA_DIR, 'tmp'); // uploads still arriving in pieces
+for (const d of [VIDEO_DIR, THUMB_DIR, AUDIO_DIR, FILE_DIR, TMP_DIR]) mkdirSync(d, { recursive: true });
 const MAX_MB = Number(process.env.MAX_VIDEO_MB || 500);
 const DIRS = { video: VIDEO_DIR, audio: AUDIO_DIR, file: FILE_DIR };
 const URL_DIR = { video: 'videos', audio: 'audio', file: 'files' };
@@ -173,6 +174,31 @@ const upload = multer({
     cb(ok ? null : new Error(file.fieldname === 'thumb' ? 'The cover picture must be JPG, PNG or WebP.' : 'That kind of file is not supported. Upload a video (MP4, MOV), audio (MP3, M4A, WAV) or a document (PDF, Word, PowerPoint, EPUB).'), Boolean(ok));
   },
 }).fields([{ name: 'media', maxCount: 1 }, { name: 'video', maxCount: 1 }, { name: 'thumb', maxCount: 1 }]);
+
+// Uploads sent in pieces, so a dropped mobile connection only loses the piece in
+// flight and the upload can carry on (even after the app is reopened).
+db.exec(`CREATE TABLE IF NOT EXISTS upload_sessions (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL DEFAULT '',
+  size INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+)`);
+export const MAX_CHUNK = 8 * 1024 * 1024;
+const partPath = (id) => join(TMP_DIR, id + '.part');
+const partSize = (id) => { try { return statSync(partPath(id)).size; } catch { return -1; } };
+// Unfinished uploads are kept for 3 days, then removed.
+function cleanOldUploads() {
+  for (const { id } of db.prepare(`SELECT id FROM upload_sessions WHERE created_at < datetime('now', '-3 days')`).all()) {
+    try { unlinkSync(partPath(id)); } catch {}
+    db.prepare('DELETE FROM upload_sessions WHERE id = ?').run(id);
+  }
+  const live = new Set(db.prepare('SELECT id FROM upload_sessions').all().map((r) => r.id + '.part'));
+  for (const f of readdirSync(TMP_DIR)) if (!live.has(f)) { try { unlinkSync(join(TMP_DIR, f)); } catch {} }
+}
+cleanOldUploads();
+setInterval(cleanOldUploads, 6 * 60 * 60 * 1000).unref();
 
 const removeFiles = (...paths) => paths.filter(Boolean).forEach((p) => { try { unlinkSync(p); } catch {} });
 
@@ -320,12 +346,55 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
     res.json({ ...shape(v, req.user), liked, subscribers, subscribed });
   });
 
+  // Start a piece-by-piece upload.
+  app.post('/api/uploads', auth, (req, res) => {
+    const name = String(req.body?.name || '').slice(0, 200);
+    const mime = String(req.body?.type || '').slice(0, 100);
+    const size = Number(req.body?.size);
+    if (!classifyUpload(mime, name)) return res.status(400).json({ error: 'That kind of file is not supported. Upload a video (MP4, MOV), audio (MP3, M4A, WAV) or a document (PDF, Word, PowerPoint, EPUB).' });
+    if (!Number.isInteger(size) || size <= 0) return res.status(400).json({ error: 'That file looks empty.' });
+    if (size > MAX_MB * 1024 * 1024) return res.status(400).json({ error: `Uploads can be up to ${MAX_MB} MB.` });
+    const id = randomBytes(16).toString('hex');
+    writeFileSync(partPath(id), '');
+    q('INSERT INTO upload_sessions (id, user_id, name, mime, size) VALUES (?, ?, ?, ?, ?)').run(id, req.user.id, name, mime, size);
+    res.json({ id, received: 0, size });
+  });
+  const mySession = (req) => q('SELECT * FROM upload_sessions WHERE id = ? AND user_id = ?').get(String(req.params.id), req.user.id);
+  // How much of an upload the server already has, to carry on from there.
+  app.get('/api/uploads/:id', auth, (req, res) => {
+    const u = mySession(req);
+    const received = u ? partSize(u.id) : -1;
+    if (received < 0) return res.status(404).json({ error: 'That upload has expired. Please start again.' });
+    res.json({ id: u.id, received, size: u.size });
+  });
+  // Add the next piece. `offset` must match what the server has, so a piece that
+  // was sent twice after a dropped connection is never added twice.
+  app.put('/api/uploads/:id', auth, express.raw({ type: () => true, limit: MAX_CHUNK + 1024 }), (req, res) => {
+    const u = mySession(req);
+    const have = u ? partSize(u.id) : -1;
+    if (have < 0) return res.status(404).json({ error: 'That upload has expired. Please start again.' });
+    const offset = Number(req.query.offset);
+    if (offset !== have) return res.status(409).json({ received: have });
+    const chunk = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (have + chunk.length > u.size) return res.status(400).json({ error: 'That piece is past the end of the file.' });
+    appendFileSync(partPath(u.id), chunk);
+    res.json({ received: have + chunk.length });
+  });
+
   app.post('/api/videos', auth, (req, res) => {
     upload(req, res, async (err) => {
-      const vfile = req.files?.media?.[0] || req.files?.video?.[0];
+      let vfile = req.files?.media?.[0] || req.files?.video?.[0];
       const tfile = req.files?.thumb?.[0];
-      const fail = (status, error) => { removeFiles(vfile?.path, tfile?.path); res.status(status).json({ error }); };
+      // A file sent in pieces stays in tmp until the upload is accepted, so a
+      // missing title or topic doesn't cost the person their upload.
+      const session = !vfile && req.body?.upload_id ? q('SELECT * FROM upload_sessions WHERE id = ? AND user_id = ?').get(String(req.body.upload_id), req.user.id) : null;
+      const fail = (status, error) => { removeFiles(session ? null : vfile?.path, tfile?.path); res.status(status).json({ error }); };
       if (err) return fail(400, err.code === 'LIMIT_FILE_SIZE' ? `Uploads can be up to ${MAX_MB} MB.` : err.message);
+      if (req.body?.upload_id && !session) return fail(404, 'That upload has expired. Please choose the file again.');
+      if (session) {
+        if (partSize(session.id) !== session.size) return fail(400, 'The file has not finished uploading yet.');
+        vfile = { mimetype: session.mime, originalname: session.name, size: session.size, path: partPath(session.id) };
+      }
       if (!vfile) return fail(400, 'Please choose a video, audio or file.');
       const { kind } = classifyUpload(vfile.mimetype, vfile.originalname);
       const title = String(req.body.title || '').trim().slice(0, 120);
@@ -341,6 +410,12 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
         const topics = await resolveTopics(req.user, wanted);
         if (topics.error) return fail(400, topics.error);
         const category = topics.keys[0];
+        if (session) {
+          const ext = classifyUpload(vfile.mimetype, vfile.originalname).ext;
+          vfile.filename = randomBytes(16).toString('hex') + ext;
+          renameSync(vfile.path, join(DIRS[kind], vfile.filename));
+          q('DELETE FROM upload_sessions WHERE id = ?').run(session.id);
+        }
         const status = isStaff(req.user) ? 'approved' : 'pending';
         const mime = TYPES[kind][vfile.mimetype] ? vfile.mimetype : null;
         const row = q(`INSERT INTO videos (uploader_id, title, description, category, file, thumb, mime, size, duration, status, kind, speaker, original_name)
