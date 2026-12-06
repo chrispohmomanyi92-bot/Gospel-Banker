@@ -49,12 +49,11 @@ jobs:
         run: |
           mkdir out
           cp android/app/build/outputs/bundle/release/*.aab out/gospel-banker.aab
-          ls -R android/app/build/outputs | head -40
           cp android/app/build/outputs/apk/release/*.apk out/gospel-banker-test.apk
           if [ -n "$ANDROID_KEYSTORE_PATH" ]; then
             keytool -printcert -jarfile out/gospel-banker.aab | grep -E "SHA256:" || true
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: gospel-banker-android
           path: out/

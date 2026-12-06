@@ -123,3 +123,13 @@ Otherwise: it's a single Node.js server with an SQLite database file, so any hos
 - **SDA Hymnal, English** (`public/hymnal/en.json`): numbers, titles and sections of all 695 hymns in the 1985 *Seventh-day Adventist Hymnal*. That hymnal is copyrighted, so **words are only included for hymns whose texts are in the public domain** (228 of them); the rest show the number and title only. Built with `scripts/build-hymnal.py`.
 - **Sheet music** (`public/hymnal/scores/*.abc`): 104 public-domain SATB scores from the [Open Hymnal Project](https://github.com/mzealey/openhymnal), drawn in the app with [abcjs](https://abcjs.net) (MIT, vendored in `public/vendor/`). The tune may differ from the one printed in the SDA Hymnal; the app says so and names the tune.
 - **Other languages**: translated SDA hymnals (Nyimbo za Kristo, Himnario Adventista, Hymnes et Louanges and others) are under copyright, so none are bundled. Moderators add hymns per language in the app (number, title, English hymn number, words, optional score picture or PDF) and must record the public-domain basis or the publisher's permission in "Source and permission".
+
+## Google Play app (android/)
+
+`android/` is a Trusted Web Activity: a small Android app that opens the live site full screen, made with Bubblewrap.
+GitHub builds it on every change under `android/` (workflow "Build Android app"); download `gospel-banker.aab` from the run's Artifacts.
+It needs the repository secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` (the upload key is never committed).
+
+- The site address is `hostName` in `android/app/build.gradle`. If the domain changes, change it there, raise `versionCode`, and upload the new .aab.
+- `public/.well-known/assetlinks.json` must list the SHA-256 of the upload key **and** of Google Play's app-signing key (Play Console > Setup > App signing), or the app shows a browser bar.
+- Privacy policy: `/privacy`. Account deletion: Profile > Delete my account, or `/delete-account`.
