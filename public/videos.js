@@ -366,6 +366,7 @@ async function renderWatch(view, id) {
   view.innerHTML = `<div class="page wide watch">
     <div class="watch-main">
       ${mediaPlayerHtml(v)}
+      ${v.processing || (v.kind === 'video' && v.processed === 0) ? `<div class="card small" style="margin-top:10px">⚙️ Getting this video ready to play on phones. This can take a few minutes for long videos; refresh later if it doesn't play yet.</div>` : ''}
       ${v.status !== 'approved' ? `<div class="card small" style="margin-top:10px">⏳ ${v.status === 'pending' ? `This ${what} is waiting for a moderator. Only you and moderators can see it.` : `This ${what} was not approved.`}</div>` : ''}
       <h2 style="margin-top:12px">${esc(v.title)}</h2>
       ${v.speaker ? `<a class="speaker-link" href="${speakerHref(v.speaker)}">🎤 ${esc(v.speaker)} <span class="muted small">· more from them ›</span></a>` : ''}

@@ -7,6 +7,7 @@ import { mkdirSync, unlinkSync, statSync, appendFileSync, writeFileSync, renameS
 import { join, extname, resolve } from 'node:path';
 import { db } from './db.js';
 import { isCountry } from '../public/countries.js';
+import { startMediaProcessing, processPending } from './media-processing.js';
 
 export const VIDEO_CATEGORIES = [
   { key: 'music', label: 'Music Videos', icon: '🎵' },
@@ -198,6 +199,7 @@ function cleanOldUploads() {
   for (const f of readdirSync(TMP_DIR)) if (!live.has(f)) { try { unlinkSync(join(TMP_DIR, f)); } catch {} }
 }
 cleanOldUploads();
+startMediaProcessing({ videoDir: VIDEO_DIR, tmpDir: TMP_DIR });
 setInterval(cleanOldUploads, 6 * 60 * 60 * 1000).unref();
 
 const removeFiles = (...paths) => paths.filter(Boolean).forEach((p) => { try { unlinkSync(p); } catch {} });
@@ -423,6 +425,7 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
           .get(req.user.id, title, description, category, vfile.filename, tfile?.filename || null, mime, vfile.size,
             kind === 'file' ? 0 : Number(req.body.duration) || 0, status, kind, speaker, vfile.originalname.slice(0, 200));
         setTopics(row.id, topics.keys);
+        if (kind === 'video') processPending();
         const what = { video: 'video', audio: 'audio', file: 'file' }[kind];
         res.json({ video: shape(row, req.user), message: status === 'pending' ? `Uploaded! A moderator will review your ${what} before it goes public.` : 'Published.' });
       } catch (e) {
