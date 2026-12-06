@@ -282,6 +282,7 @@ function wireWordCards(view) {
   hymnLanguages().then((langs) => {
     const box = $('#homeLangBox', view);
     if (box) box.innerHTML = langSelect(langs, savedLang(), 'homeHymnLang');
+    if (box && !$('#homeHymnLang option:checked', view)) $('#homeHymnLang', view).value = 'en';
   }).catch(() => {});
   $('#homeHymnGo', view).onsubmit = (e) => {
     e.preventDefault();
