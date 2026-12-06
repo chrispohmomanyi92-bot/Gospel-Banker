@@ -20,8 +20,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Write the upload key
+        id: key
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -32,6 +32,7 @@ jobs:
             echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
           fi
       - name: Build the app bundle (.aab) and a test .apk
+        id: gradle
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -44,9 +45,11 @@ jobs:
             exit 1
           fi
       - name: Collect files
+        id: collect
         run: |
           mkdir out
           cp android/app/build/outputs/bundle/release/*.aab out/gospel-banker.aab
+          ls -R android/app/build/outputs | head -40
           cp android/app/build/outputs/apk/release/*.apk out/gospel-banker-test.apk
           if [ -n "$ANDROID_KEYSTORE_PATH" ]; then
             keytool -printcert -jarfile out/gospel-banker.aab | grep -E "SHA256:" || true
@@ -55,3 +58,6 @@ jobs:
         with:
           name: gospel-banker-android
           path: out/
+      - name: Say which step failed
+        if: failure()
+        run: echo "::error::Steps - key:${{ steps.key.outcome }} gradle:${{ steps.gradle.outcome }} collect:${{ steps.collect.outcome }} ANDROID_HOME=$ANDROID_HOME"
