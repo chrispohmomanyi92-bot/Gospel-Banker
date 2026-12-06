@@ -69,3 +69,23 @@ test('members cannot add hymns', async () => {
   const res = await fetch(base + '/hymns', { method: 'POST', headers: { authorization: 'Bearer ' + reg.token }, body: form({ lang: 'fr', number: 1, title: 'X', source: 's' }) });
   assert.equal(res.status, 403);
 });
+
+test('admins add words and music to an English hymn, and add new English hymns', async () => {
+  const admin = await login('admin', 'changeme123');
+  const auth = { authorization: 'Bearer ' + admin };
+  const png = new Blob([Buffer.from('89504e470d0a1a0a', 'hex')], { type: 'image/png' });
+  const fd = form({ lang: 'en', number: 86, title: 'How Great Thou Art', english_number: 5, words: 'O Lord my God\n\nWhen through the woods', refrain: 'Then sings my soul', source: 'Used with permission' });
+  fd.set('score', png, 'score.png');
+  const res = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: fd });
+  const h = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(h));
+  assert.equal(h.english_number, null, 'English hymns are not linked to another English number');
+  assert.equal(h.verses.length, 2);
+  assert.match(h.score_url, /^\/media\/scores\/.+\.png$/);
+  const added = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: form({ lang: 'en', number: 700, title: 'A New Hymn', words: 'v1', source: 'Own composition' }) });
+  assert.equal(added.status, 200);
+  const langs = await (await fetch(base + '/hymnal/languages')).json();
+  assert.equal(langs.find((l) => l.code === 'en').count, 696);
+  const link = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: form({ lang: 'fr', number: 3, title: 'Nouveau', english_number: 700, source: 'Permission' }) });
+  assert.equal((await link.json()).english_title, 'A New Hymn');
+});

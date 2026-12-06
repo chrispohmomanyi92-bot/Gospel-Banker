@@ -23,7 +23,9 @@ export const HYMN_LANGUAGES = [
   { code: 'am', name: 'Amharic', native: 'አማርኛ' },
   { code: 'ko', name: 'Korean', native: '한국어' },
 ];
-const isLang = (c) => HYMN_LANGUAGES.some((l) => l.code === c && c !== 'en');
+// English is allowed too: an admin entry adds a new English hymn, or gives a bundled one
+// words and sheet music (for example from a hymnal the church has permission to use).
+const isLang = (c) => HYMN_LANGUAGES.some((l) => l.code === c);
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS hymns (
@@ -46,7 +48,8 @@ CREATE INDEX IF NOT EXISTS idx_hymns_lang ON hymns(lang, number);
 
 // English titles, so other languages can show "English #108 Amazing Grace".
 const EN = JSON.parse(readFileSync(fileURLToPath(new URL('../public/hymnal/en.json', import.meta.url)), 'utf8'));
-export const englishTitle = (n) => EN.hymns.find((h) => h.n === Number(n))?.t || null;
+export const englishTitle = (n) => db.prepare("SELECT title FROM hymns WHERE lang = 'en' AND number = ?").get(Number(n))?.title
+  || EN.hymns.find((h) => h.n === Number(n))?.t || null;
 
 const SCORE_DIR = join(resolve(process.env.MEDIA_DIR || './data/media'), 'scores');
 mkdirSync(SCORE_DIR, { recursive: true });
@@ -80,7 +83,7 @@ export function registerHymnRoutes(app, { auth, staffOnly }) {
 
   app.get('/api/hymnal/languages', (req, res) => {
     const counts = Object.fromEntries(q('SELECT lang, COUNT(*) AS n FROM hymns GROUP BY lang').all().map((r) => [r.lang, r.n]));
-    res.json(HYMN_LANGUAGES.map((l) => ({ ...l, count: l.code === 'en' ? EN.hymns.length : counts[l.code] || 0 })));
+    res.json(HYMN_LANGUAGES.map((l) => ({ ...l, count: l.code === 'en' ? EN.hymns.length + q("SELECT COUNT(*) AS n FROM hymns WHERE lang = 'en' AND number > ?").get(EN.hymns.length).n : counts[l.code] || 0 })));
   });
 
   app.get('/api/hymns', auth, (req, res) => {
@@ -94,7 +97,7 @@ export function registerHymnRoutes(app, { auth, staffOnly }) {
 
   // Every translation of one English hymn, e.g. to show "Also in Kiswahili #12".
   app.get('/api/hymns/english/:number', auth, (req, res) => {
-    res.json(q('SELECT id, lang, number, title FROM hymns WHERE english_number = ? ORDER BY lang').all(Number(req.params.number)));
+    res.json(q('SELECT id, lang, number, title FROM hymns WHERE english_number = ? AND lang != \'en\' ORDER BY lang').all(Number(req.params.number)));
   });
 
   app.get('/api/hymns/:lang/:number', auth, (req, res) => {
@@ -110,11 +113,11 @@ export function registerHymnRoutes(app, { auth, staffOnly }) {
     try { await handler(req, res, fail); } catch (e) { console.error(e); fail(500, 'Something went wrong.'); }
   });
 
-  const fields = (body) => {
+  const fields = (body, lang) => {
     const number = Number(body.number);
-    const english = body.english_number === '' || body.english_number == null ? null : Number(body.english_number);
+    const english = lang === 'en' ? null : body.english_number === '' || body.english_number == null ? null : Number(body.english_number);
     if (!Number.isInteger(number) || number < 1 || number > 2000) return { error: 'Please enter the hymn number.' };
-    if (english !== null && !englishTitle(english)) return { error: 'English hymn number must be between 1 and 695.' };
+    if (english !== null && !englishTitle(english)) return { error: 'There is no English hymn with that number.' };
     const title = clean(body.title, 160);
     if (!title) return { error: 'Please enter the title.' };
     const source = clean(body.source, 300);
@@ -125,7 +128,7 @@ export function registerHymnRoutes(app, { auth, staffOnly }) {
   app.post('/api/hymns', auth, staffOnly, withScore(async (req, res, fail) => {
     const lang = String(req.body.lang || '');
     if (!isLang(lang)) return fail(400, 'Please choose a language.');
-    const f = fields(req.body);
+    const f = fields(req.body, lang);
     if (f.error) return fail(400, f.error);
     if (q('SELECT 1 FROM hymns WHERE lang = ? AND number = ?').get(lang, f.number)) return fail(409, `Hymn ${f.number} already exists in this language.`);
     const row = q(`INSERT INTO hymns (lang, number, title, english_number, verses, refrain, score_file, source, created_by)
@@ -136,7 +139,7 @@ export function registerHymnRoutes(app, { auth, staffOnly }) {
   app.put('/api/hymns/:id', auth, staffOnly, withScore(async (req, res, fail) => {
     const h = q('SELECT * FROM hymns WHERE id = ?').get(Number(req.params.id));
     if (!h) return fail(404, 'Hymn not found.');
-    const f = fields(req.body);
+    const f = fields(req.body, h.lang);
     if (f.error) return fail(400, f.error);
     if (q('SELECT 1 FROM hymns WHERE lang = ? AND number = ? AND id != ?').get(h.lang, f.number, h.id)) return fail(409, `Hymn ${f.number} already exists in this language.`);
     const dropScore = req.body.remove_score === '1';

@@ -20,6 +20,16 @@ export async function hymnLanguages() {
 export const savedLang = () => { try { return localStorage.getItem(LANG_KEY) || 'en'; } catch { return 'en'; } };
 const saveLang = (l) => { try { localStorage.setItem(LANG_KEY, l); } catch {} };
 const enHymn = (n) => english?.hymns.find((h) => h.n === Number(n));
+// The bundled English hymns with the ones admins added or filled in on top.
+async function englishList() {
+  const added = await api('/hymns?lang=en').catch(() => []);
+  const byNum = new Map(english.hymns.map((h) => [h.n, { number: h.n, title: h.t, has_words: Boolean(h.v), has_score: Boolean(h.s) }]));
+  for (const a of added) {
+    const b = byNum.get(a.number);
+    byNum.set(a.number, { number: a.number, title: a.title, has_words: a.has_words || Boolean(b?.has_words), has_score: a.has_score || Boolean(b?.has_score) });
+  }
+  return [...byNum.values()].sort((x, y) => x.number - y.number);
+}
 
 // Language picker used on the home screen and on the hymnal pages.
 export function langSelect(langs, current, id = 'hymnLang') {
@@ -39,14 +49,12 @@ export async function renderHymnal(view, args) {
 
 async function renderList(view, langs, lang) {
   const info = langs.find((l) => l.code === lang);
-  const list = lang === 'en'
-    ? english.hymns.map((h) => ({ number: h.n, title: h.t, has_words: Boolean(h.v), has_score: Boolean(h.s) }))
-    : await api('/hymns?lang=' + lang);
+  const list = lang === 'en' ? await englishList() : await api('/hymns?lang=' + lang);
   const sectionOf = (n) => english.sections.find((s) => n >= s.first && n <= s.last)?.title || '';
   view.innerHTML = `<div class="page narrow hymnal">
     <a href="#/feed" class="muted small" style="text-decoration:none">← Home</a>
     <div class="row" style="margin:6px 0 4px;flex-wrap:wrap;gap:8px"><h2 style="flex:1;margin:0;min-width:180px">🎵 SDA Hymnal</h2>
-      ${isStaff() && lang !== 'en' ? '<button class="btn small gold" id="addHymn">+ Add hymn</button>' : ''}</div>
+      ${isStaff() ? '<button class="btn small gold" id="addHymn">+ Add hymn</button>' : ''}</div>
     <div class="hymnal-tools">${langSelect(langs, lang)}
       <input type="search" id="hymnSearch" placeholder="Number or title…" autocomplete="off" aria-label="Search hymns"></div>
     <p class="muted small" style="margin:6px 0 12px">${lang === 'en'
@@ -82,8 +90,14 @@ async function renderHymn(view, langs, lang, number) {
   let h;
   if (lang === 'en') {
     const e = enHymn(number);
-    if (!e) { location.hash = '#/hymnal/en'; return; }
-    h = { lang, number: e.n, title: e.t, verses: e.v || [], refrain: e.r || '', tune: e.s, abc: e.s ? `/hymnal/scores/en-${e.n}.abc` : null };
+    const added = await api(`/hymns/en/${number}`).catch(() => null);
+    if (!e && !added) { location.hash = '#/hymnal/en'; return; }
+    h = { lang, number, title: e?.t, verses: e?.v || [], refrain: e?.r || '', tune: e?.s, abc: e?.s ? `/hymnal/scores/en-${e.n}.abc` : null, bundled: Boolean(e) };
+    if (added) {
+      // Admin entries fill in or replace the bundled words; an uploaded score is shown first.
+      Object.assign(h, { id: added.id, title: added.title, source: added.source, score_url: added.score_url, score_type: added.score_type });
+      if (added.verses.length) Object.assign(h, { verses: added.verses, refrain: added.refrain });
+    }
   } else {
     h = await api(`/hymns/${lang}/${number}`);
     const e = h.english_number && enHymn(h.english_number);
@@ -100,7 +114,7 @@ async function renderHymn(view, langs, lang, number) {
       : 'No words were added for this hymn yet.'}</p></div>`;
   view.innerHTML = `<div class="page narrow hymn-page">
     <div class="row"><a href="#/hymnal/${lang}" class="muted small" style="text-decoration:none">← ${esc(info.native)} hymnal</a><span class="spacer"></span>
-      ${isStaff() && lang !== 'en' ? '<button class="btn small ghost" id="editHymn">Edit</button>' : ''}</div>
+      ${isStaff() ? `<button class="btn small ghost" id="editHymn">${lang === 'en' && !h.id ? '+ Add words / music' : 'Edit'}</button>` : ''}</div>
     <div class="hymn-head"><span class="hymn-num">${h.number}</span><div><h2>${esc(h.title)}</h2>
       ${section ? `<div class="muted small">${esc(section)}</div>` : ''}
       ${h.english_number ? `<a class="en-ref" href="#/hymnal/en/${h.english_number}">🇬🇧 English #${h.english_number} · ${esc(h.english_title || '')}</a>` : ''}</div></div>
@@ -110,7 +124,7 @@ async function renderHymn(view, langs, lang, number) {
     <div id="hymnMusic" hidden></div>
     <div class="row chapter-nav">
       ${number > 1 && lang === 'en' ? `<a class="btn ghost small" href="#/hymnal/en/${number - 1}">‹ ${number - 1}</a>` : '<span></span>'}<span class="spacer"></span>
-      ${lang === 'en' && number < english.hymns.length ? `<a class="btn ghost small" href="#/hymnal/en/${number + 1}">${number + 1} ›</a>` : ''}</div>
+      ${lang === 'en' && number < (h.last || english.hymns.length) ? `<a class="btn ghost small" href="#/hymnal/en/${number + 1}">${number + 1} ›</a>` : ''}</div>
     ${h.source ? `<p class="muted small">Source: ${esc(h.source)}</p>` : ''}</div>`;
   const tabs = view.querySelectorAll('.hymn-tabs a');
   tabs.forEach((a) => (a.onclick = (e) => {
@@ -150,7 +164,7 @@ async function showMusic(box, h, lang, number) {
   if (h.abc) parts.push(`<div class="score-note muted small">${lang === 'en' ? '' : `Music from English #${h.english_number}. `}Public-domain setting${h.tune && h.tune !== 'score' ? `, tune “${esc(h.tune)}”` : ''}, from the Open Hymnal Project. Your hymnal may use a different tune or key.</div>
     <div class="score-actions"><button class="btn ghost small" data-zoom="-1">A−</button><button class="btn ghost small" data-zoom="1">A+</button></div>
     <div class="score" id="score"><div class="empty">Drawing the music…</div></div>`);
-  if (!parts.length) parts.push(`<div class="empty small-empty"><b>No sheet music here yet</b><p>We only show scores that are in the public domain or shared with permission.${isStaff() && lang !== 'en' ? ' You can upload a score with “Edit”.' : ''}</p>
+  if (!parts.length) parts.push(`<div class="empty small-empty"><b>No sheet music here yet</b><p>We only show scores that are in the public domain or shared with permission.${isStaff() ? ' You can upload a score with “Edit”.' : ''}</p>
     <a class="btn ghost small" style="text-decoration:none" href="${hymnary}" target="_blank" rel="noopener">Look for it on Hymnary.org ↗</a></div>`);
   box.innerHTML = parts.join('');
   if (!h.abc) return;
@@ -177,33 +191,37 @@ async function uploadHymn(method, path, fd) {
 }
 
 function hymnDialog(lang, info, h) {
+  const en = lang === 'en';
+  const saved0 = Boolean(h?.id); // an entry already in the database (otherwise we create one)
   const dlg = document.createElement('dialog');
-  dlg.innerHTML = `<form><h3>${h ? 'Edit' : 'Add'} ${esc(info.native)} hymn</h3>
+  dlg.innerHTML = `<form><h3>${saved0 ? 'Edit' : 'Add'} ${esc(info.native)} hymn${h && !saved0 ? ` ${h.number}` : ''}</h3>
     <p class="muted small">Only add words or music that are in the public domain, or that the publisher has allowed you to share.</p>
     <div class="row"><label class="field" style="flex:1"><span>Hymn number</span><input type="number" name="number" min="1" max="2000" required value="${h?.number ?? ''}"></label>
-      <label class="field" style="flex:1"><span>English SDA Hymnal number</span><input type="number" name="english_number" min="1" max="695" value="${h?.english_number ?? ''}"></label></div>
+      ${en ? '' : `<label class="field" style="flex:1"><span>English SDA Hymnal number</span><input type="number" name="english_number" min="1" max="2000" value="${h?.english_number ?? ''}"></label>`}</div>
     <div class="muted small en-preview" id="enPreview"></div>
     <label class="field"><span>Title</span><input type="text" name="title" required maxlength="160" value="${esc(h?.title || '')}"></label>
     <label class="field"><span>Words (leave a blank line between verses)</span><textarea name="words" rows="8">${esc((h?.verses || []).join('\n\n'))}</textarea></label>
     <label class="field"><span>Refrain / chorus (optional)</span><textarea name="refrain" rows="3">${esc(h?.refrain || '')}</textarea></label>
-    <label class="field"><span>Sheet music (optional): picture or PDF</span><input type="file" name="score" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
+    <label class="field"><span>Sheet music / music notes (optional): photo, scan or PDF</span><input type="file" name="score" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
     ${h?.score_url ? '<label class="row small" style="gap:6px;margin:-6px 0 10px"><input type="checkbox" name="remove_score" value="1"> Remove the current sheet music</label>' : ''}
-    <label class="field"><span>Source and permission</span><input type="text" name="source" required maxlength="300" placeholder="e.g. Nyimbo za Kristo, used with permission of …" value="${esc(h?.source || '')}"></label>
-    <div class="row">${h ? '<button class="btn danger small" type="button" id="delHymn">Delete</button>' : ''}<span class="spacer"></span>
-      <button class="btn ghost" type="button" id="cancelHymn">Cancel</button><button class="btn">${h ? 'Save' : 'Add hymn'}</button></div></form>`;
+    <label class="field"><span>Source and permission</span><input type="text" name="source" required maxlength="300" placeholder="e.g. ${en ? 'SDA Hymnal 1985' : 'Nyimbo za Kristo'}, used with permission of …" value="${esc(h?.source || '')}"></label>
+    <div class="row">${saved0 ? `<button class="btn danger small" type="button" id="delHymn">${en && h.bundled ? 'Remove added words & music' : 'Delete'}</button>` : ''}<span class="spacer"></span>
+      <button class="btn ghost" type="button" id="cancelHymn">Cancel</button><button class="btn">${saved0 ? 'Save' : 'Add hymn'}</button></div></form>`;
   document.body.append(dlg); dlg.showModal();
   const form = $('form', dlg);
   const preview = () => {
+    if (en) return;
     const e = enHymn(form.english_number.value);
     $('#enPreview', dlg).textContent = form.english_number.value ? (e ? `English #${e.n}: ${e.t}` : 'No English hymn with that number.') : '';
   };
-  form.english_number.oninput = preview; preview();
+  if (!en) form.english_number.oninput = preview;
+  preview();
   $('#cancelHymn', dlg).onclick = () => dlg.close();
   dlg.onclose = () => dlg.remove();
   const del = $('#delHymn', dlg);
   if (del) del.onclick = async () => {
-    if (!confirm(`Delete hymn ${h.number}?`)) return;
-    try { await api('/hymns/' + h.id, { method: 'DELETE' }); languages = null; dlg.close(); location.hash = `#/hymnal/${lang}`; } catch (err) { toast(err.message, true); }
+    if (!confirm(en && h.bundled ? `Remove the words and music you added to hymn ${h.number}?` : `Delete hymn ${h.number}?`)) return;
+    try { await api('/hymns/' + h.id, { method: 'DELETE' }); languages = null; dlg.close(); if (en && h.bundled) window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = `#/hymnal/${lang}`; } catch (err) { toast(err.message, true); }
   };
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -211,9 +229,9 @@ function hymnDialog(lang, info, h) {
     if (!fd.get('score')?.size) fd.delete('score');
     fd.set('lang', lang);
     try {
-      const saved = await uploadHymn(h ? 'PUT' : 'POST', h ? '/hymns/' + h.id : '/hymns', fd);
+      const saved = await uploadHymn(saved0 ? 'PUT' : 'POST', saved0 ? '/hymns/' + h.id : '/hymns', fd);
       languages = null;
-      dlg.close(); toast(h ? 'Hymn saved.' : 'Hymn added.');
+      dlg.close(); toast(saved0 ? 'Hymn saved.' : 'Hymn added.');
       const target = `#/hymnal/${lang}/${saved.number}`;
       if (location.hash === target) window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = target;
     } catch (err) { toast(err.message, true); }
