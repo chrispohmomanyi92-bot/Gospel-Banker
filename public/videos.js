@@ -38,6 +38,86 @@ async function loadCategories() {
   return categories;
 }
 const catIcon = (key) => categories.find((c) => c.key === key)?.icon || '🎬';
+const hasTopic = (v, key) => (v.topics?.length ? v.topics.some((t) => t.key === key) : v.category === key);
+const MAX_TOPICS = 5;
+
+// Type-to-search topic picker. Shows matching topics as you type, offers to add
+// the typed text as a new topic when nothing matches, and keeps several picks as
+// removable chips. `get()` returns existing keys and { label } for new topics.
+export function topicPicker(root, all, initial = []) {
+  let picked = initial.map((t) => ({ key: t.key, label: t.label, icon: t.icon || '🏷️', pending: t.pending }));
+  let hi = 0, options = [];
+  root.classList.add('topic-picker');
+  root.innerHTML = `<div class="tp-box"><input type="text" maxlength="40" autocomplete="off" aria-label="Topics"></div>
+    <div class="tp-list" role="listbox" hidden></div><div class="muted small tp-hint"></div>`;
+  const box = $('.tp-box', root), input = $('input', root), list = $('.tp-list', root), hint = $('.tp-hint', root);
+  const norm = (s) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').trim();
+  const clean = (s) => s.trim().replace(/\s+/g, ' ').slice(0, 40);
+  const isPicked = (t) => picked.some((p) => (t.key ? p.key === t.key : !p.key && norm(p.label) === norm(t.label)));
+  const mark = (label, term) => {
+    const i = term ? norm(label).indexOf(norm(term)) : -1;
+    return i < 0 ? esc(label) : esc(label.slice(0, i)) + '<mark>' + esc(label.slice(i, i + term.length)) + '</mark>' + esc(label.slice(i + term.length));
+  };
+  const drawChips = () => {
+    box.querySelectorAll('.tp-chip').forEach((c) => c.remove());
+    picked.forEach((t, i) => input.insertAdjacentHTML('beforebegin',
+      `<button type="button" class="tp-chip ${t.key ? '' : 'new'}" data-i="${i}" title="Remove">${t.icon} ${esc(t.label)}${t.key ? '' : ' (new)'} <b aria-label="Remove">×</b></button>`));
+    const full = picked.length >= MAX_TOPICS;
+    input.placeholder = full ? '' : picked.length ? 'Add another topic…' : 'Type a topic, e.g. Sabbath School';
+    input.disabled = full;
+    hint.textContent = full ? `That's the most: ${MAX_TOPICS} topics.` : `Pick up to ${MAX_TOPICS}. Can't find yours? Type it and choose "Add".`;
+  };
+  const drawList = () => {
+    const term = clean(input.value);
+    const n = norm(term);
+    const pool = all.filter((t) => !isPicked(t));
+    const found = n ? pool.filter((t) => norm(t.label).includes(n)).sort((a, b) => norm(b.label).startsWith(n) - norm(a.label).startsWith(n)) : pool;
+    const exact = all.some((t) => norm(t.label) === n) || picked.some((t) => norm(t.label) === n);
+    options = found.slice(0, 8).map((t) => ({ t }));
+    if (term.length >= 2 && !exact) options.push({ add: term });
+    hi = Math.min(hi, Math.max(options.length - 1, 0));
+    list.innerHTML = options.length ? options.map((o, i) => o.add
+      ? `<button type="button" class="tp-opt add ${i === hi ? 'hi' : ''}" data-o="${i}">➕ Add "${esc(o.add)}" as a new topic</button>`
+      : `<button type="button" class="tp-opt ${i === hi ? 'hi' : ''}" data-o="${i}">${o.t.icon} ${mark(o.t.label, term)}${o.t.pending ? ' <span class="muted small">(awaiting review)</span>' : ''}</button>`).join('')
+      : `<div class="muted small tp-empty">${n ? 'Keep typing to add it as a new topic.' : 'All topics picked.'}</div>`;
+    list.hidden = picked.length >= MAX_TOPICS;
+  };
+  const choose = (o) => {
+    if (!o || picked.length >= MAX_TOPICS) return;
+    picked.push(o.add ? { label: o.add, icon: '🏷️' } : o.t);
+    input.value = ''; hi = 0;
+    drawChips(); drawList(); input.focus();
+  };
+  box.onclick = (e) => {
+    const chip = e.target.closest('.tp-chip');
+    if (chip) { picked.splice(Number(chip.dataset.i), 1); drawChips(); drawList(); input.focus(); return; }
+    input.focus();
+  };
+  list.onmousedown = (e) => e.preventDefault(); // keep focus in the input
+  list.onclick = (e) => { const b = e.target.closest('[data-o]'); if (b) choose(options[Number(b.dataset.o)]); };
+  input.onfocus = () => drawList();
+  input.oninput = () => { hi = 0; drawList(); };
+  input.onblur = () => { list.hidden = true; };
+  input.onkeydown = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % Math.max(options.length, 1); drawList();
+    } else if (e.key === 'Enter' || (e.key === ',' && input.value.trim())) {
+      e.preventDefault();
+      if (input.value.trim() || !list.hidden) choose(options[hi]);
+    } else if (e.key === 'Backspace' && !input.value && picked.length) {
+      picked.pop(); drawChips(); drawList();
+    } else if (e.key === 'Escape') list.hidden = true;
+  };
+  drawChips();
+  return {
+    get: () => picked.map((t) => (t.key ? t.key : { label: t.label })),
+    count: () => picked.length,
+    focus: () => input.focus(),
+  };
+}
+const topicChipsHtml = (v) => (v.topics?.length ? v.topics : [{ key: v.category, label: v.category_label, icon: catIcon(v.category) }])
+  .map((t) => `<a class="chip" href="#/videos/c/${encodeURIComponent(t.key)}">${t.icon || '🏷️'} ${esc(t.label)}${t.pending ? ' (awaiting review)' : ''}</a>`).join('');
 
 function thumbHtml(v) {
   const kind = v.kind || 'video';
@@ -161,7 +241,7 @@ async function renderBrowse(view, sub, arg) {
   view.innerHTML = `<div class="page wide">${browseHead(mode === 'subs' ? 'subs' : cat ? 'topics' : term || mode ? '-' : '', term)}
     <div class="chips">${kindChips(kind)}<span class="chip-sep"></span>
       <a class="chip ${mode === 'popular' ? 'active' : ''}" href="${withKind('#/videos/popular', kind)}">🔥 Popular</a>
-      ${categories.map((c) => `<a class="chip ${cat === c.key ? 'active' : ''}" href="${withKind('#/videos/c/' + c.key, kind)}">${c.icon} ${esc(c.label)}</a>`).join('')}
+      ${categories.map((c) => `<a class="chip ${cat === c.key ? 'active' : ''}" href="${withKind('#/videos/c/' + encodeURIComponent(c.key), kind)}">${c.icon} ${esc(c.label)}</a>`).join('')}
     </div><div id="vBody"><div class="empty">Loading…</div></div></div>`;
   wireSearch();
   const body = $('#vBody');
@@ -175,14 +255,14 @@ async function renderBrowse(view, sub, arg) {
     body.innerHTML = gridHtml(await api('/videos?sort=popular' + kq));
   } else if (cat) {
     const c = categories.find((x) => x.key === cat);
-    body.innerHTML = `<h2>${c?.icon || ''} ${esc(c?.label || cat)}</h2>` + gridHtml(await api('/videos?category=' + cat + kq));
+    body.innerHTML = `<h2>${c?.icon || '🏷️'} ${esc(c?.label || cat)}</h2>` + gridHtml(await api('/videos?category=' + encodeURIComponent(cat) + kq));
   } else {
     // Home: a shelf per topic that has uploads, YouTube-style.
     const latest = await api('/videos?limit=100' + kq);
     if (!latest.length) { body.innerHTML = gridHtml([]); return; }
-    const shelves = categories.filter((c) => latest.some((v) => v.category === c.key));
+    const shelves = categories.filter((c) => latest.some((v) => hasTopic(v, c.key)));
     body.innerHTML = `<h3>Latest</h3>${gridHtml(latest.slice(0, 8))}` + shelves.map((c) => {
-      const vids = latest.filter((v) => v.category === c.key).slice(0, 4);
+      const vids = latest.filter((v) => hasTopic(v, c.key)).slice(0, 4);
       return `<div class="row" style="margin-top:24px"><h3 style="flex:1;margin:0">${c.icon} ${esc(c.label)}</h3><a href="${withKind('#/videos/c/' + c.key, kind)}" class="small">See all ›</a></div>${gridHtml(vids)}`;
     }).join('');
   }
@@ -192,7 +272,7 @@ async function renderTopics(view) {
   categories = await loadCategories();
   view.innerHTML = `<div class="page wide">${browseHead('topics')}
     <h2>Browse by topic</h2>
-    <div class="grid">${categories.map((c) => `<a class="tile" href="#/videos/c/${c.key}"><span class="ico">${c.icon}</span><span class="label">${esc(c.label)}</span><span class="muted small">${plural(c.count, 'upload')}</span></a>`).join('')}</div></div>`;
+    <div class="grid">${categories.map((c) => `<a class="tile" href="#/videos/c/${encodeURIComponent(c.key)}"><span class="ico">${c.icon}</span><span class="label">${esc(c.label)}</span><span class="muted small">${plural(c.count, 'upload')}</span></a>`).join('')}</div></div>`;
   wireSearch();
 }
 
@@ -297,7 +377,10 @@ async function renderWatch(view, id) {
         ${mine ? '' : `<button class="btn small ghost" id="dmBtn">✉️ Message</button>`}
         ${mine || staff ? `<button class="btn small ghost" id="delBtn">🗑️</button>` : ''}
       </div>
-      <div class="card" style="margin-top:12px"><div class="small"><b id="viewCount">${fmtViews(v.views, v.kind)}</b> · ${ago(v.created_at)} · <a href="#/videos/c/${v.category}">${esc(v.category_label)}</a></div>
+      <div class="card" style="margin-top:12px"><div class="small"><b id="viewCount">${fmtViews(v.views, v.kind)}</b> · ${ago(v.created_at)}</div>
+        <div class="vtopics" id="vTopics">${topicChipsHtml(v)}${mine || staff ? `<button class="chip" id="editTopics" type="button">✏️ Edit topics</button>` : ''}</div>
+        <div id="topicEdit" hidden style="margin-top:10px"><div id="topicEditPicker"></div>
+          <div class="row" style="margin-top:8px;justify-content:flex-end"><button class="btn small ghost" id="topicCancel" type="button">Cancel</button><button class="btn small" id="topicSave" type="button">Save topics</button></div></div>
         ${v.description ? `<div class="post-body" style="margin-top:6px">${linkify(v.description)}</div>` : ''}</div>
       <h3 style="margin-top:16px">Comments</h3>
       <form class="row" id="vComment"><input type="text" name="body" placeholder="Add a kind comment…" required><button class="btn small">Post</button></form>
@@ -363,6 +446,26 @@ async function renderWatch(view, id) {
     if (!confirm(`Delete this ${what} permanently?`)) return;
     await api('/videos/' + id, { method: 'DELETE' }); toast('Deleted'); location.hash = '#/videos';
   };
+  const editBtn = $('#editTopics');
+  if (editBtn) {
+    let picker = null;
+    editBtn.onclick = async () => {
+      picker = topicPicker($('#topicEditPicker'), await api('/videos/topics'), v.topics || []);
+      $('#topicEdit').hidden = false; editBtn.hidden = true; picker.focus();
+    };
+    $('#topicCancel').onclick = () => { $('#topicEdit').hidden = true; editBtn.hidden = false; };
+    $('#topicSave').onclick = async () => {
+      if (!picker.count()) return toast('Pick at least one topic.', true);
+      try {
+        const r = await api(`/videos/${id}/topics`, { method: 'PUT', body: { topics: picker.get() } });
+        v.topics = r.topics; toast(r.message);
+        $('#vTopics').querySelectorAll('a.chip').forEach((a) => a.remove());
+        editBtn.insertAdjacentHTML('beforebegin', topicChipsHtml(v));
+        $('#topicEdit').hidden = true; editBtn.hidden = false;
+        categories = await loadCategories();
+      } catch (err) { toast(err.message, true); }
+    };
+  }
 
   const loadComments = async () => {
     const list = await api(`/videos/${id}/comments`);
@@ -381,7 +484,7 @@ async function renderWatch(view, id) {
   // Side list: more from the same preacher first, otherwise the same topic.
   let related = v.speaker ? await api(`/videos?speaker=${encodeURIComponent(v.speaker)}&exclude=${id}&limit=12`) : [];
   if (related.length) $('#relTitle').textContent = `More from ${v.speaker}`;
-  else related = await api(`/videos?category=${v.category}&exclude=${id}&limit=12`);
+  else related = await api(`/videos?category=${encodeURIComponent(v.category)}&exclude=${id}&limit=12`);
   $('#related').innerHTML = related.length ? related.map((r) => cardHtml(r, { compact: true })).join('') : '<div class="muted small">Nothing else in this topic yet.</div>';
 }
 
@@ -480,7 +583,7 @@ const ACCEPT = 'video/*,audio/*,.mp3,.m4a,.aac,.ogg,.wav,.flac,.amr,.pdf,.doc,.d
 
 async function renderUpload(view) {
   const staff = ['admin', 'moderator'].includes(state.user.role);
-  const speakers = await api('/videos/speakers').catch(() => []);
+  const [speakers, allTopics] = await Promise.all([api('/videos/speakers').catch(() => []), api('/videos/topics').catch(() => categories)]);
   view.innerHTML = `<div class="page"><a href="#/videos" class="muted small" style="text-decoration:none">← Videos</a>
     <h2 style="margin-top:6px">Upload to your channel</h2>
     <p class="muted small">Share a video, an audio (sermon, song, podcast) or a file (study guide, book, poster). ${staff ? '' : 'A moderator reviews uploads before they go public, to keep the platform Adventist and family-friendly.'}</p>
@@ -493,11 +596,11 @@ async function renderUpload(view) {
       <label class="field"><span>Title</span><input type="text" name="title" maxlength="120" required></label>
       <label class="field"><span>Preacher, author or artist (optional)</span><input type="text" name="speaker" maxlength="80" list="speakerList" placeholder="e.g. Pr. Mark Finley, Heritage Singers, Ellen G. White">
         <datalist id="speakerList">${speakers.map((s) => `<option value="${esc(s.name)}">`).join('')}</datalist></label>
-      <label class="field"><span>Topic</span><select name="category" required><option value="">Choose a topic…</option>
-        ${categories.map((c) => `<option value="${c.key}">${c.icon} ${esc(c.label)}</option>`).join('')}</select></label>
+      <div class="field"><span>Topics</span><div id="topicPick"></div></div>
       <label class="field"><span>Description</span><textarea name="description" placeholder="What is it about? Church, event, Bible texts…"></textarea></label>
       <div id="progress" hidden style="margin-bottom:12px"><div class="bar"><div id="barFill"></div></div><div class="muted small" id="pctText"></div></div>
       <button class="btn gold" id="upBtn" style="width:100%">${staff ? 'Publish' : 'Upload for review'}</button></form></div>`;
+  const topics = topicPicker($('#topicPick'), allTopics);
   let thumbBlob = null, duration = 0, kind = 'video';
   const fileInput = $('input[name=media]');
   const showThumb = (blob) => { $('#thumbBox').innerHTML = `<img src="${URL.createObjectURL(blob)}" alt="Thumbnail" style="width:100%;height:100%;object-fit:cover">`; };
@@ -523,9 +626,11 @@ async function renderUpload(view) {
   };
   $('#upForm').onsubmit = (e) => {
     e.preventDefault();
+    if (!topics.count()) { toast('Please pick at least one topic.', true); topics.focus(); return; }
     const fd = new FormData();
     const form = e.target;
-    for (const k of ['title', 'speaker', 'category', 'description']) fd.append(k, form[k].value);
+    for (const k of ['title', 'speaker', 'description']) fd.append(k, form[k].value);
+    fd.append('topics', JSON.stringify(topics.get()));
     fd.append('duration', String(duration || 0));
     if (thumbBlob) fd.append('thumb', thumbBlob, 'thumb.jpg');
     fd.append('media', fileInput.files[0]);
@@ -556,8 +661,10 @@ export async function pendingVideosHtml() {
     : `<video src="${esc(v.src)}" controls preload="metadata" style="width:100%;max-height:320px;background:#000;border-radius:8px"></video>`;
   return `<h3 style="margin-top:16px">Uploads waiting for review (${vids.length})</h3>` + (vids.length
     ? vids.map((v) => `<div class="card" data-vid="${v.id}">${preview(v)}
-      <div class="item-title" style="margin-top:8px">${kindOf(v.kind).icon} ${esc(v.title)}</div><div class="muted small">${esc(v.category_label)}${v.speaker ? ' · 🎤 ' + esc(v.speaker) : ''} · by ${esc(v.channel_name)} · ${ago(v.created_at)}</div>
+      <div class="item-title" style="margin-top:8px">${kindOf(v.kind).icon} ${esc(v.title)}</div><div class="muted small">${v.speaker ? '🎤 ' + esc(v.speaker) + ' · ' : ''}by ${esc(v.channel_name)} · ${ago(v.created_at)}${v.status === 'approved' ? ' · already public, new topic to review' : ''}</div>
+      <div class="vtopics">${(v.topics || []).map((t) => `<span class="chip">${t.icon} ${esc(t.label)}${t.pending ? ` <b>NEW</b> <button class="btn small ghost" data-dt="${esc(t.key)}" title="Remove this topic everywhere" style="padding:0 6px">✕</button>` : ''}</span>`).join('')}</div>
       ${v.description ? `<div class="small" style="margin-top:4px">${esc(v.description)}</div>` : ''}
-      <div class="row" style="margin-top:8px"><span class="spacer"></span><button class="btn small danger" data-vs="rejected">Reject</button><button class="btn small" data-vs="approved">Approve</button></div></div>`).join('')
+      <div class="row" style="margin-top:8px"><span class="spacer"></span>${v.status === 'approved' ? '<button class="btn small" data-vs="approved">Approve new topic</button>'
+        : '<button class="btn small danger" data-vs="rejected">Reject</button><button class="btn small" data-vs="approved">Approve</button>'}</div></div>`).join('')
     : '<div class="empty">Nothing waiting.</div>');
 }

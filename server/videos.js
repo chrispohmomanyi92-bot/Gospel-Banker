@@ -25,7 +25,8 @@ export const VIDEO_CATEGORIES = [
   { key: 'podcasts', label: 'Video Podcasts', icon: '🎙️' },
   { key: 'events', label: 'Camp Meetings & Events', icon: '⛪' },
 ];
-const CAT_KEYS = new Set(VIDEO_CATEGORIES.map((c) => c.key));
+export const MAX_TOPICS = 5;          // topics one upload can be tagged with
+const MAX_PENDING_TOPICS = 10;        // new topics one member can have waiting for review
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS videos (
@@ -79,6 +80,43 @@ addColumn('videos', 'original_name', "TEXT NOT NULL DEFAULT ''");
 addColumn('users', 'channel_name', "TEXT NOT NULL DEFAULT ''");
 addColumn('users', 'channel_about', "TEXT NOT NULL DEFAULT ''");
 addColumn('users', 'channel_country', "TEXT NOT NULL DEFAULT ''"); // two-letter code, e.g. KE
+
+// Topics. The built-in list above is seeded; members can add new ones while
+// uploading. A member's new topic is 'pending' until a moderator approves the
+// upload it came with, so the public never sees an unreviewed topic name.
+db.exec(`
+CREATE TABLE IF NOT EXISTS video_topics (
+  key TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  icon TEXT NOT NULL DEFAULT '🏷️',
+  status TEXT NOT NULL DEFAULT 'approved',      -- approved | pending
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  sort INTEGER NOT NULL DEFAULT 1000,           -- built-ins first, in their usual order
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_video_topics_label ON video_topics(label COLLATE NOCASE);
+CREATE TABLE IF NOT EXISTS video_topic_links (
+  video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  topic_key TEXT NOT NULL REFERENCES video_topics(key) ON DELETE CASCADE,
+  pos INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (video_id, topic_key)
+);
+CREATE INDEX IF NOT EXISTS idx_video_topic_links_topic ON video_topic_links(topic_key, video_id);
+`);
+{
+  const seed = db.prepare(`INSERT INTO video_topics (key, label, icon, sort) VALUES (?, ?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET label = excluded.label, icon = excluded.icon, sort = excluded.sort, status = 'approved'`);
+  VIDEO_CATEGORIES.forEach((c, i) => seed.run(c.key, c.label, c.icon, i));
+  // Existing uploads keep their one topic: it becomes their first tag.
+  db.exec(`INSERT OR IGNORE INTO video_topic_links (video_id, topic_key, pos)
+    SELECT v.id, v.category, 0 FROM videos v JOIN video_topics t ON t.key = v.category`);
+}
+
+// "Sabbath School  lessons" -> "Sabbath School lessons" (trimmed, single spaces, max 40).
+export const cleanTopicLabel = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
+export const topicKey = (label) => label.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+
 db.exec(`CREATE INDEX IF NOT EXISTS idx_videos_speaker ON videos(status, speaker COLLATE NOCASE);
   CREATE INDEX IF NOT EXISTS idx_videos_uploader ON videos(uploader_id, status);`);
 
@@ -154,18 +192,94 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
       (SELECT COUNT(*) FROM video_likes l WHERE l.video_id = v.id) AS likes,
       (SELECT COUNT(*) FROM video_comments c WHERE c.video_id = v.id) AS comment_count
     FROM videos v JOIN users u ON u.id = v.uploader_id`;
-  const shape = (v) => v && ({
-    ...v,
-    kind: v.kind || 'video',
-    src: `/media/${URL_DIR[v.kind] || 'videos'}/${v.file}`,
-    thumb_url: v.thumb ? `/media/thumbs/${v.thumb}` : null,
-    category_label: VIDEO_CATEGORIES.find((c) => c.key === v.category)?.label || v.category,
-  });
+  // Topics of one upload that this person may see: approved ones, plus pending
+  // ones for the person who added them and for moderators.
+  const topicsOf = db.prepare(`SELECT t.key, t.label, t.icon, t.status, t.created_by FROM video_topic_links l
+    JOIN video_topics t ON t.key = l.topic_key WHERE l.video_id = ? ORDER BY l.pos, t.sort`);
+  const visibleTopics = (vid, user) => topicsOf.all(vid)
+    .filter((t) => t.status === 'approved' || (user && (isStaff(user) || t.created_by === user.id)))
+    .map(({ key, label, icon, status }) => ({ key, label, icon, ...(status === 'pending' ? { pending: true } : {}) }));
+  const shape = (v, user) => {
+    if (!v) return v;
+    const topics = visibleTopics(v.id, user);
+    return {
+      ...v,
+      kind: v.kind || 'video',
+      src: `/media/${URL_DIR[v.kind] || 'videos'}/${v.file}`,
+      thumb_url: v.thumb ? `/media/thumbs/${v.thumb}` : null,
+      topics,
+      category: topics[0]?.key || v.category,
+      category_label: topics[0]?.label || VIDEO_CATEGORIES.find((c) => c.key === v.category)?.label || v.category,
+    };
+  };
+  const shapeFor = (user) => (v) => shape(v, user);
+
+  // Turns what the upload form sent into topic keys, adding new topics as needed.
+  // `wanted` is a list of existing keys or { label } for a typed-in topic.
+  // Returns { keys } or { error }.
+  async function resolveTopics(user, wanted) {
+    if (!Array.isArray(wanted)) wanted = [];
+    const keys = [];
+    for (const w of wanted) {
+      if (keys.length >= MAX_TOPICS) return { error: `Pick up to ${MAX_TOPICS} topics.` };
+      if (typeof w === 'string') {
+        const t = q('SELECT * FROM video_topics WHERE key = ?').get(w);
+        if (!t || (t.status !== 'approved' && !isStaff(user) && t.created_by !== user.id)) return { error: 'One of those topics no longer exists. Please pick again.' };
+        if (!keys.includes(t.key)) keys.push(t.key);
+        continue;
+      }
+      const label = cleanTopicLabel(w?.label);
+      if (label.length < 2) return { error: 'Topic names need at least 2 letters.' };
+      const existing = q('SELECT * FROM video_topics WHERE label = ? COLLATE NOCASE').get(label);
+      if (existing) { if (!keys.includes(existing.key)) keys.push(existing.key); continue; }
+      const v = await screen(user, label, 'video topic');
+      if (!v.allowed || v.flagged) return { error: v.reason || 'Please keep topic names respectful.' };
+      const staff = isStaff(user);
+      if (!staff && q(`SELECT COUNT(*) AS n FROM video_topics WHERE created_by = ? AND status = 'pending'`).get(user.id).n >= MAX_PENDING_TOPICS) {
+        return { error: 'You already have several new topics waiting for a moderator. Please pick an existing topic for now.' };
+      }
+      let key = topicKey(label) || 'topic';
+      if (q('SELECT 1 FROM video_topics WHERE key = ?').get(key)) key = `${key}-${randomBytes(3).toString('hex')}`;
+      q('INSERT INTO video_topics (key, label, status, created_by) VALUES (?, ?, ?, ?)').run(key, label, staff ? 'approved' : 'pending', user.id);
+      keys.push(key);
+    }
+    if (!keys.length) return { error: 'Please pick at least one topic.' };
+    return { keys };
+  }
+  function setTopics(videoId, keys) {
+    q('DELETE FROM video_topic_links WHERE video_id = ?').run(videoId);
+    const add = q('INSERT INTO video_topic_links (video_id, topic_key, pos) VALUES (?, ?, ?)');
+    keys.forEach((k, i) => add.run(videoId, k, i));
+    q('UPDATE videos SET category = ? WHERE id = ?').run(keys[0], videoId);
+  }
+  // New topics whose uploads were rejected or deleted are not kept.
+  const dropOrphanTopics = () => q(`DELETE FROM video_topics WHERE status = 'pending'
+    AND key NOT IN (SELECT l.topic_key FROM video_topic_links l JOIN videos v ON v.id = l.video_id WHERE v.status != 'rejected')`).run();
+  // Reads the topics field: JSON list from the new form, or the old single `category`.
+  const parseTopics = (body) => {
+    if (body?.topics !== undefined) {
+      if (Array.isArray(body.topics)) return body.topics;
+      try { return JSON.parse(body.topics); } catch { return []; }
+    }
+    return body?.category ? [body.category] : [];
+  };
   const canSee = (v, user) => v && (v.status === 'approved' || v.uploader_id === user.id || isStaff(user));
 
+  // Approved topics with how many public uploads each has. Built-in topics are
+  // always listed; members' topics only while they have something in them.
   app.get('/api/videos/categories', (req, res) => {
-    const counts = Object.fromEntries(q(`SELECT category, COUNT(*) AS n FROM videos WHERE status = 'approved' GROUP BY category`).all().map((r) => [r.category, r.n]));
-    res.json(VIDEO_CATEGORIES.map((c) => ({ ...c, count: counts[c.key] || 0 })));
+    res.json(q(`SELECT t.key, t.label, t.icon, t.sort < 1000 AS builtin,
+        (SELECT COUNT(*) FROM video_topic_links l JOIN videos v ON v.id = l.video_id WHERE l.topic_key = t.key AND v.status = 'approved') AS count
+      FROM video_topics t WHERE t.status = 'approved' ORDER BY t.sort, count DESC, t.label COLLATE NOCASE`).all()
+      .filter((t) => t.builtin || t.count > 0).map(({ builtin, ...t }) => ({ ...t, builtin: Boolean(builtin) })));
+  });
+
+  // Every topic the upload picker can offer this person: all approved topics
+  // (even empty ones) plus their own topics still waiting for review.
+  app.get('/api/videos/topics', auth, (req, res) => {
+    res.json(q(`SELECT key, label, icon, status = 'pending' AS pending FROM video_topics
+      WHERE status = 'approved' OR created_by = ? ORDER BY sort, label COLLATE NOCASE`).all(req.user.id)
+      .map((t) => ({ ...t, pending: Boolean(t.pending) })));
   });
 
   app.get('/api/videos', auth, (req, res) => {
@@ -176,14 +290,14 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
       where.push('v.uploader_id = ?'); args.push(Number(channel));
       if (Number(channel) !== req.user.id && !isStaff(req.user)) where.push(`v.status = 'approved'`);
     } else where.push(`v.status = 'approved'`);
-    if (category && CAT_KEYS.has(category)) { where.push('v.category = ?'); args.push(category); }
+    if (category) { where.push('v.id IN (SELECT video_id FROM video_topic_links WHERE topic_key = ?)'); args.push(String(category)); }
     if (kind && DIRS[kind]) { where.push('v.kind = ?'); args.push(kind); }
     if (speaker) { where.push('v.speaker = ? COLLATE NOCASE'); args.push(String(speaker).trim()); }
     if (term) { where.push(`(v.title LIKE ? OR v.description LIKE ? OR v.speaker LIKE ? OR ${CHANNEL_NAME} LIKE ?)`); args.push(...Array(4).fill(`%${term}%`)); }
     if (exclude) { where.push('v.id != ?'); args.push(Number(exclude)); }
     const order = sort === 'popular' ? 'v.views DESC, v.id DESC' : 'v.id DESC';
     const limit = Math.min(Number(req.query.limit) || 60, 100);
-    res.json(q(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${limit}`).all(...args).map(shape));
+    res.json(q(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${limit}`).all(...args).map(shapeFor(req.user)));
   });
 
   // Preachers, authors and artists, with how many approved uploads each has.
@@ -203,7 +317,7 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
     const liked = Boolean(q('SELECT 1 FROM video_likes WHERE video_id = ? AND user_id = ?').get(v.id, req.user.id));
     const subscribers = q('SELECT COUNT(*) AS n FROM subscriptions WHERE channel_id = ?').get(v.uploader_id).n;
     const subscribed = Boolean(q('SELECT 1 FROM subscriptions WHERE channel_id = ? AND subscriber_id = ?').get(v.uploader_id, req.user.id));
-    res.json({ ...shape(v), liked, subscribers, subscribed });
+    res.json({ ...shape(v, req.user), liked, subscribers, subscribed });
   });
 
   app.post('/api/videos', auth, (req, res) => {
@@ -217,21 +331,25 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
       const title = String(req.body.title || '').trim().slice(0, 120);
       const description = String(req.body.description || '').trim().slice(0, 5000);
       const speaker = String(req.body.speaker || '').trim().replace(/\s+/g, ' ').slice(0, 80);
-      const category = req.body.category;
+      const wanted = parseTopics(req.body);
       if (!title) return fail(400, 'Please add a title.');
-      if (!CAT_KEYS.has(category)) return fail(400, 'Please pick a topic.');
+      if (!wanted.length) return fail(400, 'Please pick at least one topic.');
       try {
         const v = await screen(req.user, `${title}\n${speaker}\n${description}`, 'video');
         if (!v.allowed) return fail(422, v.reason);
         if (v.flagged) return fail(422, 'Please keep titles and descriptions respectful.');
+        const topics = await resolveTopics(req.user, wanted);
+        if (topics.error) return fail(400, topics.error);
+        const category = topics.keys[0];
         const status = isStaff(req.user) ? 'approved' : 'pending';
         const mime = TYPES[kind][vfile.mimetype] ? vfile.mimetype : null;
         const row = q(`INSERT INTO videos (uploader_id, title, description, category, file, thumb, mime, size, duration, status, kind, speaker, original_name)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`)
           .get(req.user.id, title, description, category, vfile.filename, tfile?.filename || null, mime, vfile.size,
             kind === 'file' ? 0 : Number(req.body.duration) || 0, status, kind, speaker, vfile.originalname.slice(0, 200));
+        setTopics(row.id, topics.keys);
         const what = { video: 'video', audio: 'audio', file: 'file' }[kind];
-        res.json({ video: shape(row), message: status === 'pending' ? `Uploaded! A moderator will review your ${what} before it goes public.` : 'Published.' });
+        res.json({ video: shape(row, req.user), message: status === 'pending' ? `Uploaded! A moderator will review your ${what} before it goes public.` : 'Published.' });
       } catch (e) {
         console.error(e); fail(500, 'Upload failed.');
       }
@@ -243,8 +361,23 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
     if (!v) return res.status(404).json({ error: 'Not found' });
     if (v.uploader_id !== req.user.id && !isStaff(req.user)) return res.status(403).json({ error: 'Not allowed.' });
     q('DELETE FROM videos WHERE id = ?').run(v.id);
+    dropOrphanTopics();
     removeFiles(join(DIRS[v.kind] || VIDEO_DIR, v.file), v.thumb && join(THUMB_DIR, v.thumb));
     res.json({ ok: true });
+  });
+
+  // Change the topics of an upload (its owner or a moderator).
+  app.put('/api/videos/:id/topics', auth, async (req, res) => {
+    const v = q('SELECT * FROM videos WHERE id = ?').get(req.params.id);
+    if (!v) return res.status(404).json({ error: 'Not found' });
+    if (v.uploader_id !== req.user.id && !isStaff(req.user)) return res.status(403).json({ error: 'Not allowed.' });
+    const topics = await resolveTopics(req.user, parseTopics(req.body));
+    if (topics.error) return res.status(400).json({ error: topics.error });
+    setTopics(v.id, topics.keys);
+    dropOrphanTopics();
+    // A new topic added to an already public upload waits for a moderator like any other.
+    const waiting = !isStaff(req.user) && q(`SELECT COUNT(*) AS n FROM video_topics WHERE status = 'pending' AND key IN (SELECT topic_key FROM video_topic_links WHERE video_id = ?)`).get(v.id).n;
+    res.json({ topics: visibleTopics(v.id, req.user), message: waiting ? 'Saved. New topics show to everyone once a moderator approves them.' : 'Topics saved.' });
   });
 
   // One view per signed-in person per video.
@@ -329,15 +462,37 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
   });
 
   app.get('/api/videos-feed/subscriptions', auth, (req, res) => {
-    res.json(q(`${SELECT} WHERE v.status = 'approved' AND v.uploader_id IN (SELECT channel_id FROM subscriptions WHERE subscriber_id = ?) ORDER BY v.id DESC LIMIT 60`).all(req.user.id).map(shape));
+    res.json(q(`${SELECT} WHERE v.status = 'approved' AND v.uploader_id IN (SELECT channel_id FROM subscriptions WHERE subscriber_id = ?) ORDER BY v.id DESC LIMIT 60`).all(req.user.id).map(shapeFor(req.user)));
   });
 
   app.get('/api/admin/videos/pending', auth, staffOnly, (req, res) => {
-    res.json(q(`${SELECT} WHERE v.status = 'pending' ORDER BY v.id`).all().map(shape));
+    res.json(q(`${SELECT} WHERE v.status = 'pending' OR v.id IN (SELECT l.video_id FROM video_topic_links l JOIN video_topics t ON t.key = l.topic_key WHERE t.status = 'pending') ORDER BY v.id`).all().map(shapeFor(req.user)));
   });
   app.post('/api/admin/videos/:id', auth, staffOnly, (req, res) => {
     if (!['approved', 'rejected'].includes(req.body?.status)) return res.status(400).json({ error: 'Bad status' });
     q('UPDATE videos SET status = ? WHERE id = ?').run(req.body.status, req.params.id);
+    // Approving an upload approves the new topics it brought with it.
+    if (req.body.status === 'approved') {
+      q(`UPDATE video_topics SET status = 'approved' WHERE status = 'pending' AND key IN (SELECT topic_key FROM video_topic_links WHERE video_id = ?)`).run(req.params.id);
+    }
+    else dropOrphanTopics();
+    res.json({ ok: true });
+  });
+  // Drop a member's topic (e.g. a duplicate or a junk name). Uploads keep their other
+  // topics; one left with none falls back to its original built-in topic or Sermons.
+  app.delete('/api/admin/video-topics/:key', auth, staffOnly, (req, res) => {
+    const t = q('SELECT * FROM video_topics WHERE key = ?').get(req.params.key);
+    if (!t) return res.status(404).json({ error: 'Topic not found.' });
+    if (t.sort < 1000) return res.status(400).json({ error: 'Built-in topics cannot be removed.' });
+    const affected = q('SELECT video_id FROM video_topic_links WHERE topic_key = ?').all(t.key).map((r) => r.video_id);
+    q('DELETE FROM video_topics WHERE key = ?').run(t.key);
+    for (const vid of affected) {
+      const left = q('SELECT topic_key FROM video_topic_links WHERE video_id = ? ORDER BY pos').all(vid).map((r) => r.topic_key);
+      if (!left.length) {
+        const v = q('SELECT category FROM videos WHERE id = ?').get(vid);
+        setTopics(vid, [VIDEO_CATEGORIES.some((c) => c.key === v?.category) ? v.category : 'sermons']);
+      } else q('UPDATE videos SET category = ? WHERE id = ?').run(left[0], vid);
+    }
     res.json({ ok: true });
   });
 }

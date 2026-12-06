@@ -734,6 +734,13 @@ async function renderAdmin(view) {
       ${log.map((l) => `<tr style="border-top:1px solid var(--line)"><td style="padding:8px;white-space:nowrap">${when(l.created_at)}</td><td>${esc(l.display_name)} <span class="muted">(${l.strikes} strikes)</span></td><td>${l.context}</td><td>${l.verdict}</td><td>${esc(l.original)}</td></tr>`).join('')}
     </table></div>` : '<div class="empty">No filtered messages.</div>'}</div>`;
   view.onclick = async (e) => {
+    const dt = e.target.closest('button[data-dt]');
+    if (dt) {
+      if (!confirm('Remove this new topic? Uploads keep their other topics.')) return;
+      await api('/admin/video-topics/' + encodeURIComponent(dt.dataset.dt), { method: 'DELETE' });
+      toast('Topic removed'); renderAdmin(view);
+      return;
+    }
     const vb = e.target.closest('button[data-vs]');
     if (vb) {
       const card = vb.closest('[data-vid]');
