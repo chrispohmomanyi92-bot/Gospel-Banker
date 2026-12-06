@@ -116,3 +116,10 @@ Otherwise: it's a single Node.js server with an SQLite database file, so any hos
 - Wrapping the PWA for the Play Store and App Store (e.g. with Capacitor)
 - Sabbath sunset times, a church directory, and giving/tithe links
 - Moving to Postgres once the community grows past a few thousand active users
+
+## Bible and hymnal content
+
+- **KJV Bible** (`public/bible/kjv/`): the King James Version is in the public domain. Built with `scripts/build-bible.py` from [thiagobodruk/bible](https://github.com/thiagobodruk/bible) (MIT for the file structure).
+- **SDA Hymnal, English** (`public/hymnal/en.json`): numbers, titles and sections of all 695 hymns in the 1985 *Seventh-day Adventist Hymnal*. That hymnal is copyrighted, so **words are only included for hymns whose texts are in the public domain** (228 of them); the rest show the number and title only. Built with `scripts/build-hymnal.py`.
+- **Sheet music** (`public/hymnal/scores/*.abc`): 104 public-domain SATB scores from the [Open Hymnal Project](https://github.com/mzealey/openhymnal), drawn in the app with [abcjs](https://abcjs.net) (MIT, vendored in `public/vendor/`). The tune may differ from the one printed in the SDA Hymnal; the app says so and names the tune.
+- **Other languages**: translated SDA hymnals (Nyimbo za Kristo, Himnario Adventista, Hymnes et Louanges and others) are under copyright, so none are bundled. Moderators add hymns per language in the app (number, title, English hymn number, words, optional score picture or PDF) and must record the public-domain basis or the publisher's permission in "Source and permission".

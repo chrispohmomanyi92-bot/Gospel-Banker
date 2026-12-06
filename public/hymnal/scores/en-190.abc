@@ -1,0 +1,39 @@
+X: 1
+T: Jesus Loves Me
+C: Words: Anna B. Warner, 1860.
+C: Music: 'untitled' by William B. Bradbury, 1862.  Setting: William B. Bradbury, 1866.
+C: copyright: public domain.  This score is a part of the Open Hymnal Project, 2006 Revision.
+S: Music source: "Bradbury's Golden Chain and Shower for the Sabbath School", 1866 hymn 68 page 196
+M: 4/4 % time signature
+L: 1/4 % default length
+%%staves S1 | S2 
+V: S1 clef=treble 
+%%MIDI beat 127 125 110 1
+V: S2 clef=bass 
+%%MIDI beat 127 125 110 1
+K: Eb % key signature
+%
+%%MIDI program 1 0 % Piano 1
+%%MIDI program 2 0 % Piano 1
+%
+% 1
+[V: S1] [Q:1/4=120]  [GB] [EG] [EG] [DF] | [EG] [GB] [G2B2] | [Ac] [Ac] [ce] [Ac] | [Ac] [GB] [G2B2] |
+w: 1.~Je- sus loves me! This I know, For the Bi- ble tells me so. 
+w: 2.~Je- sus loves me! He who died Hea- ven's gate to op- en wide; 
+w: 3.~Je- sus loves me! He will stay Close be- side me all the way; 
+[V: S2]   [E,B,] [E,B,] [E,B,] [B,,B,] | [E,B,] [E,B,] [E,2B,2] | [A,,A,] [A,,A,] [A,,A,] [C,A,] | [E,A,] [E,B,] [E,2B,2] |
+% 5
+[V: S1]  [GB] [EG] [EG] [DF] | [EG] [GB] [G2B2] | [Ac] [Ac] [GB] E | [EG] [DF] E2 |
+w: Lit- tle ones to Him be- long; They are weak, but He is strong. 
+w: He will wash a- way my sin, Let His lit- tle child come in. 
+w: Thou hast bled and died for me, I will hence- forth live for Thee. 
+[V: S2]  [E,B,] [E,B,] [E,B,] [B,,B,] | [E,B,] [E,B,] [E,2B,2] | [A,,A,] [C,A,] [E,G,] [E,G,] | B, [B,,A,] [E,2G,2] |
+% 9
+[V: S1]  [G2B2] [EG] [GB] | [Ac] [c3e3] | [G2B2] [EG] E | [EG] [D3F3] |
+w: Yes, Je- sus loves me! Yes, Je- sus loves me! 
+[V: S2]  [E,2G,2] [E,B,] [E,E] | [A,,E] [A,,3E3] | [E,2E2] [E,B,] [G,B,] | [B,,B,] [B,,3B,3] |
+% 13
+[V: S1]  !sintro![E2B2] [EG] [GB] | [Ac] [c2e2] [Ac] | [GB] E [E3/2G3/2] [D/F/] | E4 !eintro!|]
+w: Yes, Je- sus loves me! The Bi- ble tells me so. 
+[V: S2]  [G,2B,2] [E,B,] [E,E] | [A,,E] [A,,2E2] [C,E] | [E,E] [G,B,] B,3/2 [B,,/A,/] | [E,4G,4] |]
+% 18

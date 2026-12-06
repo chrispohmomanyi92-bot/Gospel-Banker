@@ -1,0 +1,91 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+
+process.env.DB_PATH = ':memory:';
+process.env.NODE_ENV = 'test';
+process.env.JWT_SECRET = 'test-secret';
+process.env.MEDIA_DIR = (await import('node:os')).tmpdir() + '/gb-test-media';
+const { server, io } = await import('../server/index.js');
+const { splitVerses } = await import('../server/hymns.js');
+
+let base;
+before(async () => { await new Promise((r) => server.listen(0, r)); base = `http://127.0.0.1:${server.address().port}/api`; });
+after(() => { io.close(); server.close(); });
+
+const login = async (username, password) => (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }) })).json()).token;
+const form = (fields) => { const fd = new FormData(); for (const [k, v] of Object.entries(fields)) fd.set(k, v); return fd; };
+
+test('the English hymnal index is complete and only public-domain hymns carry words', () => {
+  const en = JSON.parse(readFileSync(new URL('../public/hymnal/en.json', import.meta.url)));
+  assert.equal(en.hymns.length, 695);
+  assert.deepEqual(en.hymns.map((h) => h.n), Array.from({ length: 695 }, (_, i) => i + 1));
+  assert.equal(en.hymns.find((h) => h.n === 108).t, 'Amazing Grace');
+  assert.ok(en.hymns.find((h) => h.n === 73).v.length >= 4);
+  assert.equal(en.hymns.find((h) => h.n === 86).v, undefined, 'How Great Thou Art is under copyright');
+  assert.equal(en.hymns.find((h) => h.n === 214).v, undefined, 'We Have This Hope is under copyright');
+  const scores = new Set(readdirSync(new URL('../public/hymnal/scores/', import.meta.url)));
+  for (const h of en.hymns.filter((x) => x.s)) assert.ok(scores.has(`en-${h.n}.abc`), `score for ${h.n}`);
+});
+
+test('the KJV has 66 books and the right verse counts', () => {
+  const books = JSON.parse(readFileSync(new URL('../public/bible/kjv/books.json', import.meta.url)));
+  assert.equal(books.length, 66);
+  const john = JSON.parse(readFileSync(new URL('../public/bible/kjv/43.json', import.meta.url)));
+  assert.equal(books[42].name, 'John');
+  assert.equal(john.length, 21);
+  assert.match(john[2][15], /^For God so loved the world/);
+});
+
+test('verses are split on blank lines', () => {
+  assert.deepEqual(splitVerses('one\nline two\n\n\n two \r\n\r\nthree'), ['one\nline two', 'two', 'three']);
+});
+
+test('moderators add a translated hymn linked to its English number', async () => {
+  const admin = await login('admin', 'changeme123');
+  const auth = { authorization: 'Bearer ' + admin };
+  const bad = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: form({ lang: 'sw', number: 1, title: 'X', english_number: 999, source: 's' }) });
+  assert.equal(bad.status, 400);
+  const noSource = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: form({ lang: 'sw', number: 1, title: 'X' }) });
+  assert.equal(noSource.status, 400);
+  const res = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: form({ lang: 'sw', number: 5, title: 'Mfano', english_number: 108, words: 'a\n\nb', source: 'Test' }) });
+  const h = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(h));
+  assert.equal(h.english_title, 'Amazing Grace');
+  assert.deepEqual(h.verses, ['a', 'b']);
+  const dup = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: form({ lang: 'sw', number: 5, title: 'Again', source: 'Test' }) });
+  assert.equal(dup.status, 409);
+  const list = await (await fetch(base + '/hymns?lang=sw', { headers: auth })).json();
+  assert.equal(list[0].english_number, 108);
+  const also = await (await fetch(base + '/hymns/english/108', { headers: auth })).json();
+  assert.equal(also[0].lang, 'sw');
+  const langs = await (await fetch(base + '/hymnal/languages')).json();
+  assert.equal(langs.find((l) => l.code === 'sw').count, 1);
+  assert.equal(langs.find((l) => l.code === 'en').count, 695);
+});
+
+test('members cannot add hymns', async () => {
+  const reg = await (await fetch(base + '/auth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'singer', password: 'password123', display_name: 'Singer' }) })).json();
+  const res = await fetch(base + '/hymns', { method: 'POST', headers: { authorization: 'Bearer ' + reg.token }, body: form({ lang: 'fr', number: 1, title: 'X', source: 's' }) });
+  assert.equal(res.status, 403);
+});
+
+test('admins add words and music to an English hymn, and add new English hymns', async () => {
+  const admin = await login('admin', 'changeme123');
+  const auth = { authorization: 'Bearer ' + admin };
+  const png = new Blob([Buffer.from('89504e470d0a1a0a', 'hex')], { type: 'image/png' });
+  const fd = form({ lang: 'en', number: 86, title: 'How Great Thou Art', english_number: 5, words: 'O Lord my God\n\nWhen through the woods', refrain: 'Then sings my soul', source: 'Used with permission' });
+  fd.set('score', png, 'score.png');
+  const res = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: fd });
+  const h = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(h));
+  assert.equal(h.english_number, null, 'English hymns are not linked to another English number');
+  assert.equal(h.verses.length, 2);
+  assert.match(h.score_url, /^\/media\/scores\/.+\.png$/);
+  const added = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: form({ lang: 'en', number: 700, title: 'A New Hymn', words: 'v1', source: 'Own composition' }) });
+  assert.equal(added.status, 200);
+  const langs = await (await fetch(base + '/hymnal/languages')).json();
+  assert.equal(langs.find((l) => l.code === 'en').count, 696);
+  const link = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: form({ lang: 'fr', number: 3, title: 'Nouveau', english_number: 700, source: 'Permission' }) });
+  assert.equal((await link.json()).english_title, 'A New Hymn');
+});

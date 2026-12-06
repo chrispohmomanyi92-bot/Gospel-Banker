@@ -1,0 +1,52 @@
+X: 1
+T: Let All Mortal Flesh Keep Silence
+C: Words: from Liturgy of St. James, 4th Century.  Translated by Gerard Moultrie, 1864. 
+C: Music: 'Picardy' traditional French.  Setting: "The English Hymnal", 1906, alt.
+C: copyright: public domain.  This score is a part of the Open Hymnal Project, 2008 Revision.
+S: Music source: The Episcopal Hymnal, 191x Hymn 339 and English Hymnal 1906 Hymn 318.
+M: 4/4 % time signature
+L: 1/4 % default length
+%%staves (S1V1 S1V2) | (S2V1 S2V2) 
+V: S1V1 clef=treble 
+%%MIDI beat 127 125 110 1
+V: S1V2 
+%%MIDI beat 127 125 110 1
+V: S2V1 clef=bass 
+%%MIDI beat 127 125 110 1
+V: S2V2 
+%%MIDI beat 127 125 110 1
+K: F % key signature
+%
+%%MIDI program 1 0 % Piano 1
+%%MIDI program 2 0 % Piano 1
+%%MIDI program 3 0 % Piano 1
+%%MIDI program 4 0 % Piano 1
+%
+% 1
+[V: S1V1] [Q:1/4=120] D E F G | A2 (A G) | A2 A2 | A A B c | B2 (A G) | A4 |
+w: 1.~Let all mor- tal flesh keep * si- lence, And with fear and trem- bling * stand; 
+w: 2.~King of kings, yet born of * Ma- ry, As of old on earth He * stood, 
+w: 3.~Rank on rank the host of * hea- ven Spreads its van- guard on the * way, 
+w: 4.~At His feet the six wingèd * ser- aph, Che- ru- bim with sleep- less * eye, 
+[V: S1V2]  A,4 | D2 (F E) | D2 F2 | D4 | D2 C2 | C4 |
+[V: S2V1]  F,4 | F,2 D2 | D2 D2 | F,2 F,2 | F,3 E, | F,4 |
+[V: S2V2]  D,4 | D,2 B,,2 | F,,2 D,,2 | D,2 C, A,, | G,,2 C,2 | F,,4 |
+% 9
+[V: S1V1]  D E F G | A2 (A G) | A2 A2 | A A B c | B2 (A G) | A4 |
+w: Pon- der no- thing earth- ly * mind- ed, For with bles- sing in His * hand, 
+w: Lord of lords, in hu- man * ves- ture, In the bo- dy and the * blood; 
+w: As the Light of light de- * scend- eth From the realms of end- less * day, 
+w: Veil their fa- ces to the * pre- sence, As with cease- less voice they * cry: 
+[V: S1V2]  D4 | D2 D2 | D2 F2 | F2 G A | D4 | ^C4 |
+[V: S2V1]  F,4 | F,2 B,2 | A,2 D2 | F,4 | F,2 (D, G,) | E,4 |
+[V: S2V2]  B,,4 | F,,2 G,,2 | F,,2 D,,2 | D,2 C, F,, | B,,4 | A,,4 |
+% 13
+[V: S1V1]  A A d A | G3 F | (D F A F) | E4 | !sintro!A A d A | G2 (E F) | D4 !eintro!|]
+w: Christ our God to earth de- scend- * * * eth, Our full hom- age to de- * mand. 
+w: He will give to all the fai- * * * thful His own self for heav'n- ly * food. 
+w: That the pow'rs of hell may va- * * * nish As the dark- ness clears a- * way. 
+w: Al- le- lu- * ia, Al- le- * lu- * ia Al- le- lu- ia, Lord Most * High! 
+[V: S1V2]  D4 | B,4 | A,3 B, | C4 | D3 C | D2 C2 | A,4 |]
+[V: S2V1]  D,4 | D,4 | F,4 | E,4 | D,4 | D,2 (G, A,) | F,4 |]
+[V: S2V2]  ^F,,4 | G,,4 | D,4 | A,,4 | F,,4 | G,,2 (C, A,,) | D,4 |]
+% 21

@@ -1,0 +1,54 @@
+X: 1
+T: Lord Jesus Think On Me
+C: Words: Synesius of Cyrene, circa 430.  Translated by Allen W. Chatfield, 1876.  
+C: Music: 'Southwell' William Daman's Psalter, 1579.  Setting: "Common Service Book" (ULCA), 1917.
+C: copyright: public domain.  This score is a part of the Open Hymnal Project, 2008 Revision.
+S: Music source: Common Service Book (ULCA), 1917.  Hymn 320.
+M: 4/4 % time signature
+L: 1/4 % default length
+%%staves (S1V1 S1V2) | (S2V1 S2V2) 
+V: S1V1 clef=treble 
+%%MIDI beat 127 125 110 1
+V: S1V2 
+%%MIDI beat 127 125 110 1
+V: S2V1 clef=bass 
+%%MIDI beat 127 125 110 1
+V: S2V2 
+%%MIDI beat 127 125 110 1
+K: Ab % key signature
+%
+%%MIDI program 1 0 % Piano 1
+%%MIDI program 2 0 % Piano 1
+%%MIDI program 3 0 % Piano 1
+%%MIDI program 4 0 % Piano 1
+%
+% 1
+[V: S1V1] [Q:1/4=110] F | A A G G | F3 A | A A B B | c3
+w: 1.~Lord Je- sus, think on me And purge a- way my sin; 
+w: 2.~Lord Je- sus, think on me, With ma- ny'a care op- pressed; 
+w: 3.~Lord Je- sus, think on me A- mid the bat- tle's strife; 
+w: 4.~Lord Je- sus, think on me Nor let me go a- stray; 
+w: 5.~Lord Je- sus, think on me When floods the tem- pest high; 
+[V: S1V2]  C | C F F =E | F3 C | C C F E | E3
+[V: S2V1]  A, | A, A, D C | A,3 A, | A, A, A, G, | A,3
+[V: S2V2]  F, | F, D, B,, C, | F,3 F, | F, E, D, E, | A,,3
+% 5
+[V: S1V1]  c | e e d d | c c B !sintro!c | B A G G | F3 !eintro!|]
+w: From earth- born pas- sions set me free And make me pure with- in. 
+w: Let me Thy lo- ving ser- vant be And taste Thy pro- mised rest. 
+w: In all my pain and mi- se- ry Be Thou my Health and Life. 
+w: Through dark- ness and per- plex- it- y Point Thou the heav'n- ly way. 
+w: When on doth rush the e- ne- my, O Sa- vior, be Thou nigh! 
+[V: S1V2]  E | A G F E | E E E =E | F F F =E | F3 |]
+[V: S2V1]  A, | C B, A, B, | A, A, G, G, | B, C D C/B,/ | A,3 |]
+[V: S2V2]  A, | A, E, F, G, | A, C, E, C, | D, C, B,, C, | F,,3 |]
+% 11
+W:6.Lord Jesus, think on me
+W:That, when the flood is past,
+W:I may th'eternal brightness see
+W:And share Thy joy at last.
+W:
+W:7.Lord Jesus, think on me
+W:That I may sing above
+W:To Father, Spirit, and to Thee
+W:The strains of praise and love.
