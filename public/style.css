@@ -504,10 +504,7 @@ main#view { padding-bottom: 72px; }
 .word-card .wc-top > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .word-card .wc-ico { width: 44px; height: 44px; flex: none; border-radius: 14px; display: grid; place-items: center; font-size: 1.35rem; background: var(--gold-soft); }
 .word-card:hover { border-color: var(--gold); }
-.wc-form { display: flex; gap: 6px; min-width: 0; }
-.wc-form input { flex: 1; min-width: 0; }
-.wc-form input[type="number"] { flex: 0 0 72px; }
-.wc-form #homeLangBox { flex: 1; min-width: 0; display: flex; }
+.wc-btn { display: block; width: 100%; text-align: center; text-decoration: none; }
 .lang-select { width: 100%; min-width: 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
 .verse-ref { color: var(--gold); text-decoration: none; }
 .verse-ref:hover { text-decoration: underline; }

@@ -5,7 +5,7 @@ import { renderStores, pendingStoresHtml, storeShelf } from './stores.js';
 import { renderOrders } from './orders.js';
 import { renderJobs, decorateJobCards } from './jobs.js';
 import { renderBible, lastRead, parseRef } from './bible.js';
-import { renderHymnal, hymnLanguages, langSelect, savedLang } from './hymnal.js';
+import { renderHymnal } from './hymnal.js';
 const $ = (sel, el = document) => el.querySelector(sel);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const initials = (name) => (name || '?').split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
@@ -187,16 +187,16 @@ async function renderFeed(view, kind) {
       <div class="sec-head"><h2>Word & worship</h2></div>
       <div class="word-grid">
         <div class="word-card bible">
-          <a class="wc-top" href="#/bible${last ? `/${last.book}/${last.chapter}` : ''}"><span class="wc-ico">📖</span><span><b>Holy Bible</b><span class="muted small">${last ? `Continue: ${esc(last.name)} ${last.chapter}` : 'King James Version'}</span></span></a>
-          <form class="wc-form" id="homeBibleGo"><input type="search" name="ref" placeholder="John 3:16" aria-label="Bible reference"><button class="btn small">Read</button></form>
+          <a class="wc-top" href="#/bible"><span class="wc-ico">📖</span><span><b>Holy Bible</b><span class="muted small">${last ? `Continue: ${esc(last.name)} ${last.chapter}` : 'King James Version'}</span></span></a>
+          <a class="btn wc-btn" href="#/bible">Read</a>
         </div>
         <div class="word-card hymnal">
           <a class="wc-top" href="#/hymnal"><span class="wc-ico">🎵</span><span><b>SDA Hymnal</b><span class="muted small">Words & sheet music</span></span></a>
-          <form class="wc-form" id="homeHymnGo"><span id="homeLangBox"><select class="lang-select" aria-label="Hymnal language"><option>English</option></select></span><input type="number" name="n" min="1" placeholder="No." aria-label="Hymn number"><button class="btn small">Open</button></form>
+          <a class="btn wc-btn" href="#/hymnal">Open</a>
         </div>
         <div class="word-card egw">
           <a class="wc-top" href="#/library/egw"><span class="wc-ico">📜</span><span><b>EGW Writings</b><span class="muted small">Ellen G. White's books</span></span></a>
-          <form class="wc-form" id="homeEgwGo"><input type="search" name="q" placeholder="Steps to Christ…" aria-label="Search Ellen G. White's writings"><button class="btn small">Search</button></form>
+          <a class="btn wc-btn" href="#/library/egw">Open</a>
         </div>
       </div>
     </section>
@@ -266,7 +266,7 @@ async function renderFeed(view, kind) {
   await loadPosts(kind);
 }
 
-// Bible, hymnal and EGW shortcuts at the top of the home screen.
+// Verse-of-the-day link at the top of the home screen.
 function wireWordCards(view) {
   const goRef = async (text) => {
     const r = await parseRef(text).catch(() => null);
@@ -274,29 +274,6 @@ function wireWordCards(view) {
     location.hash = `#/bible/${r.book}/${r.chapter}${r.verse ? '?v=' + r.verse : ''}`;
   };
   $('.verse-ref', view).onclick = (e) => { e.preventDefault(); goRef(e.currentTarget.dataset.ref); };
-  $('#homeBibleGo', view).onsubmit = (e) => {
-    e.preventDefault();
-    const t = new FormData(e.target).get('ref').trim();
-    if (t) goRef(t); else location.hash = $('.word-card.bible .wc-top', view).getAttribute('href');
-  };
-  hymnLanguages().then((langs) => {
-    const box = $('#homeLangBox', view);
-    if (box) box.innerHTML = langSelect(langs, savedLang(), 'homeHymnLang');
-    if (box && !$('#homeHymnLang option:checked', view)) $('#homeHymnLang', view).value = 'en';
-  }).catch(() => {});
-  $('#homeHymnGo', view).onsubmit = (e) => {
-    e.preventDefault();
-    const lang = $('#homeHymnLang', view)?.value || savedLang();
-    const n = Number(new FormData(e.target).get('n'));
-    try { localStorage.setItem('gb_hymn_lang', lang); } catch {}
-    location.hash = `#/hymnal/${lang}${n > 0 ? '/' + n : ''}`;
-  };
-  $('#homeEgwGo', view).onsubmit = (e) => {
-    e.preventDefault();
-    const term = new FormData(e.target).get('q').trim();
-    if (!term) { location.hash = '#/library/egw'; return; }
-    window.open('https://egwwritings.org/search?query=' + encodeURIComponent(term), '_blank', 'noopener');
-  };
 }
 
 function drawLauncher() {
