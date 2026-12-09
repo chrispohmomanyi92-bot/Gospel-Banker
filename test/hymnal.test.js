@@ -89,3 +89,19 @@ test('admins add words and music to an English hymn, and add new English hymns',
   const link = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: form({ lang: 'fr', number: 3, title: 'Nouveau', english_number: 700, source: 'Permission' }) });
   assert.equal((await link.json()).english_title, 'A New Hymn');
 });
+
+test('EGW Bible comments: starter excerpts for John 1, staff can add with a source', async () => {
+  const admin = await login('admin', 'changeme123');
+  const h = (t) => ({ 'content-type': 'application/json', authorization: 'Bearer ' + t });
+  const john1 = await (await fetch(base + '/bible-notes/43/1', { headers: h(admin) })).json();
+  assert.ok(john1.length >= 3);
+  assert.equal(john1[0].verse_from, 1);
+  assert.ok(john1.every((n) => n.source && n.text.length < 200), 'only short excerpts are bundled');
+  const bad = await fetch(base + '/bible-notes', { method: 'POST', headers: h(admin), body: JSON.stringify({ book: 43, chapter: 3, verse_from: 16, text: 'x' }) });
+  assert.equal(bad.status, 400, 'a source is required');
+  const ok = await fetch(base + '/bible-notes', { method: 'POST', headers: h(admin), body: JSON.stringify({ book: 43, chapter: 3, verse_from: 16, text: 'A comment', source: 'DA 175' }) });
+  assert.equal(ok.status, 200);
+  const john3 = await (await fetch(base + '/bible-notes/43/3', { headers: h(admin) })).json();
+  assert.equal(john3.length, 1);
+  assert.equal(john3[0].verse_to, 16);
+});
