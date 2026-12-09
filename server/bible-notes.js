@@ -3,6 +3,7 @@
 // excerpts with their reference are bundled (fair use). Moderators can add more
 // comments in the app; each one needs a source, and longer text needs permission.
 import { db } from './db.js';
+import { addColumn } from './videos.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS bible_notes (
@@ -21,6 +22,8 @@ CREATE TABLE IF NOT EXISTS bible_notes (
 );
 CREATE INDEX IF NOT EXISTS idx_bible_notes ON bible_notes(book, chapter, verse_from);
 `);
+// A reader's own note: only that reader sees it. NULL = shared with everyone (added by an admin).
+addColumn('bible_notes', 'private_to', 'INTEGER REFERENCES users(id)');
 
 const JOHN_1 = 'https://text.egwwritings.org/read/94.631';
 // Short excerpts that come with the app: { book, chapter, verse_from, verse_to, ... }.
@@ -33,53 +36,67 @@ export const STARTER_NOTES = [
 
 const clean = (v, max) => String(v ?? '').replace(/\r/g, '').trim().slice(0, max);
 
-export function notesFor(book, chapter) {
-  const rows = db.prepare('SELECT id, book, chapter, verse_from, verse_to, title, text, source, link FROM bible_notes WHERE book = ? AND chapter = ?').all(book, chapter);
+const COLS = 'id, book, chapter, verse_from, verse_to, title, text, source, link, private_to';
+const shape = (r) => { const { private_to, ...n } = r; return { ...n, mine: private_to != null }; };
+
+export function notesFor(book, chapter, userId) {
+  const rows = db.prepare(`SELECT ${COLS} FROM bible_notes WHERE book = ? AND chapter = ? AND (private_to IS NULL OR private_to = ?)`).all(book, chapter, userId ?? -1).map(shape);
   return [...STARTER_NOTES.filter((n) => n.book === book && n.chapter === chapter), ...rows]
     .sort((a, b) => a.verse_from - b.verse_from || a.verse_to - b.verse_to);
 }
 
-export function registerBibleNoteRoutes(app, { auth, staffOnly }) {
+export function registerBibleNoteRoutes(app, { auth, isStaff }) {
   const q = (sql) => db.prepare(sql);
 
   app.get('/api/bible-notes/:book/:chapter', auth, (req, res) => {
-    res.json(notesFor(Number(req.params.book), Number(req.params.chapter)));
+    res.json(notesFor(Number(req.params.book), Number(req.params.chapter), req.user.id));
   });
 
-  const fields = (b) => {
+  const fields = (b, shared) => {
     const book = Number(b.book), chapter = Number(b.chapter), from = Number(b.verse_from);
     const to = b.verse_to === '' || b.verse_to == null ? from : Number(b.verse_to);
     if (![book, chapter, from, to].every(Number.isInteger) || book < 1 || book > 66 || chapter < 1 || from < 1 || to < from || to > 200) return { error: 'Please check the verse numbers.' };
     const text = clean(b.text, 6000);
     if (!text) return { error: 'Please type the comment.' };
     const source = clean(b.source, 300);
-    if (!source) return { error: 'Please give the source, e.g. "SDA Bible Commentary, vol. 5, p. 1126".' };
+    if (shared && !source) return { error: 'Please give the source, e.g. "SDA Bible Commentary, vol. 5, p. 1126".' };
     const link = clean(b.link, 500);
     if (link && !/^https:\/\/[^\s]+$/.test(link)) return { error: 'The link must start with https://' };
     return { book, chapter, from, to, title: clean(b.title, 160), text, source, link };
   };
 
-  app.post('/api/bible-notes', auth, staffOnly, (req, res) => {
-    const f = fields(req.body || {});
+  // Anyone can add a note; it stays private unless an admin/moderator shares it with everyone.
+  app.post('/api/bible-notes', auth, (req, res) => {
+    const b = req.body || {};
+    const shared = isStaff(req.user) && b.shared !== false && b.shared !== '0';
+    const f = fields(b, shared);
     if (f.error) return res.status(400).json({ error: f.error });
-    res.json(q(`INSERT INTO bible_notes (book, chapter, verse_from, verse_to, title, text, source, link, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, book, chapter, verse_from, verse_to, title, text, source, link`)
-      .get(f.book, f.chapter, f.from, f.to, f.title, f.text, f.source, f.link, req.user.id));
+    res.json(shape(q(`INSERT INTO bible_notes (book, chapter, verse_from, verse_to, title, text, source, link, created_by, private_to)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${COLS}`)
+      .get(f.book, f.chapter, f.from, f.to, f.title, f.text, f.source, f.link, req.user.id, shared ? null : req.user.id)));
   });
 
-  app.put('/api/bible-notes/:id', auth, staffOnly, (req, res) => {
-    const f = fields(req.body || {});
+  // Your own private note, or (admins/moderators) a shared one.
+  const editable = (req, res) => {
+    const n = q('SELECT * FROM bible_notes WHERE id = ?').get(Number(req.params.id));
+    if (!n || (n.private_to != null && n.private_to !== req.user.id)) { res.status(404).json({ error: 'Note not found.' }); return null; }
+    if (n.private_to == null && !isStaff(req.user)) { res.status(403).json({ error: 'Only admins can change shared comments.' }); return null; }
+    return n;
+  };
+
+  app.put('/api/bible-notes/:id', auth, (req, res) => {
+    const n = editable(req, res);
+    if (!n) return;
+    const f = fields(req.body || {}, n.private_to == null);
     if (f.error) return res.status(400).json({ error: f.error });
-    const row = q(`UPDATE bible_notes SET book = ?, chapter = ?, verse_from = ?, verse_to = ?, title = ?, text = ?, source = ?, link = ?, updated_at = datetime('now')
-      WHERE id = ? RETURNING id, book, chapter, verse_from, verse_to, title, text, source, link`)
-      .get(f.book, f.chapter, f.from, f.to, f.title, f.text, f.source, f.link, Number(req.params.id));
-    if (!row) return res.status(404).json({ error: 'Comment not found.' });
-    res.json(row);
+    res.json(shape(q(`UPDATE bible_notes SET book = ?, chapter = ?, verse_from = ?, verse_to = ?, title = ?, text = ?, source = ?, link = ?, updated_at = datetime('now')
+      WHERE id = ? RETURNING ${COLS}`).get(f.book, f.chapter, f.from, f.to, f.title, f.text, f.source, f.link, n.id)));
   });
 
-  app.delete('/api/bible-notes/:id', auth, staffOnly, (req, res) => {
-    const row = q('DELETE FROM bible_notes WHERE id = ? RETURNING id').get(Number(req.params.id));
-    if (!row) return res.status(404).json({ error: 'Comment not found.' });
+  app.delete('/api/bible-notes/:id', auth, (req, res) => {
+    const n = editable(req, res);
+    if (!n) return;
+    q('DELETE FROM bible_notes WHERE id = ?').run(n.id);
     res.json({ ok: true });
   });
 }
