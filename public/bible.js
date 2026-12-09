@@ -92,6 +92,64 @@ const EGW_KEY = 'gb_bible_egw';
 const egwOn = () => { try { return localStorage.getItem(EGW_KEY) !== 'off'; } catch { return true; } };
 const setEgw = (on) => { try { localStorage.setItem(EGW_KEY, on ? 'on' : 'off'); } catch {} };
 const isStaff = () => ['admin', 'moderator'].includes(state.user?.role);
+// Reading styles: font, text size and commentary box colour, remembered on the device.
+const STYLE_KEY = 'gb_bible_style';
+export const READ_FONTS = [
+  { id: 'georgia', name: 'Georgia', css: 'Georgia, "Times New Roman", serif' },
+  { id: 'lora', name: 'Lora', css: '"GB Lora", Georgia, serif' },
+  { id: 'merriweather', name: 'Merriweather', css: '"GB Merriweather", Georgia, serif' },
+  { id: 'garamond', name: 'EB Garamond', css: '"GB Garamond", Georgia, serif' },
+  { id: 'opensans', name: 'Open Sans', css: '"GB Open Sans", system-ui, sans-serif' },
+  { id: 'nunito', name: 'Nunito (rounded)', css: '"GB Nunito", system-ui, sans-serif' },
+  { id: 'atkinson', name: 'Atkinson (easy to read)', css: '"GB Atkinson", system-ui, sans-serif' },
+];
+// [id, name, box background, card background, accent, text]
+export const EGW_COLORS = [
+  ['gold', 'Gold', '#fbf3e0', '#fffdf7', '#c8962c', '#1a2238'],
+  ['blue', 'Sky blue', '#e6f0fb', '#f7fbff', '#2f6fb5', '#13243d'],
+  ['green', 'Green', '#e7f4ea', '#f8fdf9', '#2e8b57', '#14301f'],
+  ['purple', 'Lavender', '#efeafa', '#fbf9ff', '#6b4fb3', '#251a40'],
+  ['rose', 'Rose', '#fbe9ee', '#fffafb', '#b8476a', '#3d1522'],
+  ['sand', 'Sand', '#f3ece0', '#fbf8f2', '#8a6a3b', '#2e2416'],
+  ['grey', 'Grey', '#eceef1', '#fafbfc', '#56606e', '#1d2228'],
+  ['night', 'Night', '#131b2e', '#1b2540', '#e8b84a', '#e9ecf4'],
+];
+const readStyle = () => { try { return { font: 'georgia', size: 1.1, color: 'gold', ...JSON.parse(localStorage.getItem(STYLE_KEY) || '{}') }; } catch { return { font: 'georgia', size: 1.1, color: 'gold' }; } };
+const saveStyle = (st) => { try { localStorage.setItem(STYLE_KEY, JSON.stringify(st)); } catch {} };
+function applyStyle(el, st) {
+  const f = READ_FONTS.find((x) => x.id === st.font) || READ_FONTS[0];
+  const c = EGW_COLORS.find((x) => x[0] === st.color) || EGW_COLORS[0];
+  el.style.setProperty('--read-font', f.css);
+  el.style.setProperty('--read-size', `${st.size}rem`);
+  ['--egw-bg', '--egw-card', '--egw-accent', '--egw-ink'].forEach((k, i) => el.style.setProperty(k, c[i + 2]));
+}
+function styleSheet(view, onChange) {
+  const st = readStyle();
+  const dlg = document.createElement('dialog');
+  dlg.className = 'sheet read-style';
+  const draw = () => {
+    dlg.innerHTML = `<div class="row"><h3 style="margin:0">Reading style</h3><span class="spacer"></span><button class="btn small ghost" type="button" data-close>Done</button></div>
+      <div class="rs-label">Text size</div>
+      <div class="row rs-size"><button class="btn ghost" type="button" data-size="-1" aria-label="Smaller text">A−</button>
+        <span class="rs-size-val">${Math.round(st.size / 1.1 * 100)}%</span>
+        <button class="btn ghost" type="button" data-size="1" aria-label="Bigger text">A+</button></div>
+      <div class="rs-label">Font</div>
+      <div class="rs-fonts">${READ_FONTS.map((f) => `<button type="button" class="rs-font${f.id === st.font ? ' on' : ''}" data-font="${f.id}" style="font-family:${esc(f.css)}">
+        <b>${esc(f.name)}</b><span>In the beginning was the Word</span></button>`).join('')}</div>
+      <div class="rs-label">Commentary box colour</div>
+      <div class="rs-colors">${EGW_COLORS.map(([id, name, bg, card, acc, ink]) => `<button type="button" class="rs-color${id === st.color ? ' on' : ''}" data-color="${id}" aria-label="${name}">
+        <span class="sw" style="background:${bg};border-color:${acc}"><span style="background:${card};color:${ink};border-color:${acc}">📜</span></span><small>${name}</small></button>`).join('')}</div>`;
+    dlg.querySelector('[data-close]').onclick = () => dlg.close();
+    dlg.querySelectorAll('[data-font]').forEach((b) => (b.onclick = () => { st.font = b.dataset.font; change(); }));
+    dlg.querySelectorAll('[data-color]').forEach((b) => (b.onclick = () => { st.color = b.dataset.color; change(); }));
+    dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { st.size = Math.round(Math.min(1.7, Math.max(0.85, st.size + Number(b.dataset.size) * 0.1)) * 100) / 100; change(); }));
+  };
+  const change = () => { saveStyle(st); applyStyle(view.querySelector('.bible-reader'), st); onChange?.(); draw(); };
+  draw();
+  document.body.append(dlg); dlg.showModal();
+  dlg.onclose = () => dlg.remove();
+  dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
+}
 const span = (n) => (n.verse_to > n.verse_from ? `${n.verse_from}–${n.verse_to}` : `${n.verse_from}`);
 
 async function renderChapter(view, list, book, chapter) {
@@ -120,6 +178,7 @@ async function renderChapter(view, list, book, chapter) {
   view.innerHTML = `<div class="page bible-reader${on ? ' split' : ' narrow'}">
     <div class="row bible-top"><a href="#/bible" class="muted small" style="text-decoration:none">← Books</a><span class="spacer"></span>
       <button type="button" class="egw-toggle${on ? ' on' : ''}" id="egwToggle" aria-pressed="${on}">📜 EGW commentary: <b>${on ? 'On' : 'Off'}</b></button>
+      <button type="button" class="aa-btn" id="readStyle" aria-label="Reading style: font, size and colours">Aa</button>
       <a href="#/bible/${book.id}" class="muted small" style="text-decoration:none">Chapters</a></div>
     <div class="bible-panes">
       <div class="scripture-pane" id="scrPane">
@@ -141,6 +200,8 @@ async function renderChapter(view, list, book, chapter) {
       </aside>` : ''}
     </div></div>`;
   wireRefForm(view);
+  applyStyle($('.bible-reader', view), readStyle());
+  $('#readStyle', view).onclick = () => styleSheet(view);
   const scr = $('#scrPane', view);
   const bar = $('#verseBar', view);
   $('#egwToggle', view).onclick = () => { setEgw(!on); renderChapter(view, list, book, chapter); };
@@ -149,17 +210,21 @@ async function renderChapter(view, list, book, chapter) {
 
   // Keep the commentary beside the verse being read: the first verse in view (or the one tapped).
   let shown = null;
-  const syncTo = (v, smooth = true) => {
+  const syncTo = (v) => {
     if (!on || !notes.length || v === shown) return;
     shown = v;
     $('#egwAt', view).textContent = `· ${ref}:${v}`;
     const cards = [...view.querySelectorAll('.egw-note')];
-    cards.forEach((c) => c.classList.toggle('cur', Number(c.dataset.from) <= v && v <= Number(c.dataset.to)));
-    const target = cards.find((c) => c.classList.contains('cur')) || cards.find((c) => Number(c.dataset.from) > v);
+    const here = cards.filter((c) => Number(c.dataset.from) <= v && v <= Number(c.dataset.to));
+    cards.forEach((c) => { c.hidden = !here.includes(c); });
+    const next = cards.find((c) => Number(c.dataset.from) > v);
+    const prev = [...cards].reverse().find((c) => Number(c.dataset.to) < v);
     const status = $('#egwStatus', view);
-    status.textContent = cards.some((c) => c.classList.contains('cur')) ? '' : target ? `No comment on verse ${v}. Next: verse ${target.dataset.from}.` : `No comment on verse ${v}.`;
-    const listEl = $('#egwList', view);
-    if (target) listEl.scrollTo({ top: target.offsetTop - 4, behavior: smooth ? 'smooth' : 'auto' });
+    status.innerHTML = here.length ? '' : `<div class="egw-none"><b>No EGW comment on verse ${v}.</b>
+      <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${prev ? `<button type="button" class="btn small ghost" data-go="${prev.dataset.from}">‹ Verse ${prev.dataset.from}</button>` : ''}
+      ${next ? `<button type="button" class="btn small ghost" data-go="${next.dataset.from}">Next comment: verse ${next.dataset.from} ›</button>` : ''}</div></div>`;
+    status.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => $(`#v${b.dataset.go}`, view)?.scrollIntoView({ block: 'start', behavior: 'smooth' })));
+    $('#egwList', view).scrollTop = 0;
   };
   let ticking = false;
   let pinnedUntil = 0; // a tapped verse wins over the scroll position for a moment
@@ -176,7 +241,7 @@ async function renderChapter(view, list, book, chapter) {
   if (on) scr.addEventListener('scroll', onScroll, { passive: true });
 
   if (verse) $(`#v${verse}`, view)?.scrollIntoView({ block: on ? 'start' : 'center' });
-  syncTo(verse || 1, false);
+  syncTo(verse || 1);
   let picked = verse && verse <= verses.length ? verse : null;
   if (picked) { bar.hidden = false; $('b', bar).textContent = `${book.name} ${chapter}:${picked}`; }
   $('.scripture', view).onclick = (e) => {

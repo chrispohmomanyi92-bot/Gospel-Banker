@@ -519,7 +519,7 @@ main#view { padding-bottom: 72px; }
 .chapter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; }
 .chapter-grid a { text-align: center; font-weight: 600; }
 .continue { text-decoration: none; color: inherit; gap: 12px; }
-.scripture { font-family: Georgia, "Times New Roman", serif; font-size: 1.1rem; line-height: 1.65; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; }
+.scripture { font-family: var(--read-font, Georgia, "Times New Roman", serif); font-size: var(--read-size, 1.1rem); line-height: 1.65; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; }
 .scripture .verse { margin: 0 0 6px; padding: 2px 6px; border-radius: 6px; cursor: pointer; }
 .scripture .verse sup { color: var(--gold); font-family: system-ui, sans-serif; font-weight: 700; font-size: .7rem; margin-right: 5px; }
 .scripture .verse.hl { background: var(--gold-soft); }
@@ -614,21 +614,24 @@ main#view { padding-bottom: 72px; }
 .bible-reader.split .bible-top { flex: none; }
 .bible-reader.split .bible-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 58fr) minmax(0, 42fr); gap: 10px; margin-top: 6px; }
 .bible-reader.split .scripture-pane { overflow-y: auto; -webkit-overflow-scrolling: touch; min-height: 0; padding-right: 2px; }
-.egw-pane { min-height: 0; display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--line); border-top: 3px solid var(--gold); border-radius: var(--radius); margin-bottom: calc(8px + env(safe-area-inset-bottom)); }
+.egw-pane { min-height: 0; display: flex; flex-direction: column; background: var(--egw-bg, var(--surface-2)); color: var(--egw-ink, var(--ink)); border: 1px solid var(--line); border-top: 3px solid var(--egw-accent, var(--gold)); border-radius: var(--radius); margin-bottom: calc(8px + env(safe-area-inset-bottom)); }
 .egw-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; }
 .egw-head > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .egw-head .btn { white-space: nowrap; padding: 4px 10px; flex: none; }
 .egw-status { padding: 0 12px; min-height: 0; }
 .egw-status:empty { display: none; }
 .egw-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 12px 12px; position: relative; }
-.egw-note { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; transition: border-color .2s, box-shadow .2s; }
-.egw-note.cur { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold-soft); }
-.egw-note p { margin: 4px 0 6px; font-family: Georgia, "Times New Roman", serif; line-height: 1.55; }
-.egw-ref { color: var(--gold); font-weight: 700; font-size: .78rem; text-decoration: none; text-transform: uppercase; letter-spacing: .4px; }
+.egw-note { background: var(--egw-card, var(--surface)); border: 1px solid color-mix(in srgb, var(--egw-accent, var(--gold)) 25%, transparent); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; transition: border-color .2s, box-shadow .2s; }
+.egw-note[hidden] { display: none; }
+.egw-note p { margin: 4px 0 6px; font-family: var(--read-font, Georgia, serif); font-size: calc(var(--read-size, 1.1rem) * .9); line-height: 1.6; }
+.egw-ref { color: var(--egw-accent, var(--gold)); font-weight: 700; font-size: .78rem; text-decoration: none; text-transform: uppercase; letter-spacing: .4px; }
 .egw-title { display: block; margin-top: 2px; }
-.egw-src a { color: var(--gold); }
+.egw-src a, .egw-foot a { color: var(--egw-accent, var(--gold)); }
+.egw-pane .muted { color: color-mix(in srgb, var(--egw-ink, var(--ink)) 65%, transparent); }
+.egw-pane .btn.ghost { color: var(--egw-ink, var(--ink)); border-color: color-mix(in srgb, var(--egw-accent, var(--gold)) 45%, transparent); background: transparent; }
+.egw-pane .btn.gold { background: var(--egw-accent, var(--gold)); }
+.egw-none { background: var(--egw-card, var(--surface)); border: 1px dashed color-mix(in srgb, var(--egw-accent, var(--gold)) 50%, transparent); border-radius: 12px; padding: 10px 12px; margin: 4px 0 6px; color: var(--egw-ink, var(--ink)); }
 .egw-foot { margin: 6px 2px 0; }
-.egw-foot a { color: var(--gold); }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--gold); cursor: pointer; font: inherit; }
 .scripture .verse .note-dot { font-size: .72rem; margin-left: 5px; opacity: .75; }
 .bible-reader.split .verse-bar { bottom: 6px; }
@@ -638,3 +641,34 @@ main:has(.bible-reader.split) { padding-bottom: 0 !important; overflow: hidden; 
   .bible-reader.split .bible-panes { grid-template-rows: none; grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); gap: 18px; }
   .egw-pane { margin-bottom: 16px; }
 }
+
+/* Reading style: fonts (SIL Open Font License, public/fonts) load only when chosen */
+@font-face { font-family: "GB Lora"; font-weight: 400; font-display: swap; src: url(/fonts/lora-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "GB Lora"; font-weight: 700; font-display: swap; src: url(/fonts/lora-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "GB Merriweather"; font-weight: 400; font-display: swap; src: url(/fonts/merriweather-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "GB Merriweather"; font-weight: 700; font-display: swap; src: url(/fonts/merriweather-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "GB Garamond"; font-weight: 400; font-display: swap; src: url(/fonts/eb-garamond-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "GB Garamond"; font-weight: 700; font-display: swap; src: url(/fonts/eb-garamond-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "GB Open Sans"; font-weight: 400; font-display: swap; src: url(/fonts/open-sans-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "GB Open Sans"; font-weight: 700; font-display: swap; src: url(/fonts/open-sans-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "GB Nunito"; font-weight: 400; font-display: swap; src: url(/fonts/nunito-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "GB Nunito"; font-weight: 700; font-display: swap; src: url(/fonts/nunito-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "GB Atkinson"; font-weight: 400; font-display: swap; src: url(/fonts/atkinson-hyperlegible-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "GB Atkinson"; font-weight: 700; font-display: swap; src: url(/fonts/atkinson-hyperlegible-latin-700-normal.woff2) format("woff2"); }
+.aa-btn { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; width: 34px; height: 30px; font: 700 .9rem Georgia, serif; cursor: pointer; }
+.read-style .rs-label { font-weight: 700; font-size: .8rem; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin: 14px 0 6px; }
+.rs-size { gap: 12px; align-items: center; }
+.rs-size .btn { min-width: 56px; font-weight: 700; }
+.rs-size-val { min-width: 48px; text-align: center; font-weight: 600; }
+.rs-fonts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.rs-font { text-align: left; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 12px; padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.rs-font b { font-size: .95rem; }
+.rs-font span { font-size: .85rem; color: var(--muted); }
+.rs-font.on, .rs-color.on .sw { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold-soft); }
+.rs-font.on { border-width: 2px; }
+.rs-colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.rs-color { background: none; border: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--ink); padding: 0; }
+.rs-color .sw { width: 56px; height: 44px; border-radius: 12px; border: 2px solid; display: grid; place-items: center; }
+.rs-color .sw span { width: 30px; height: 22px; border-radius: 6px; border: 1px solid; display: grid; place-items: center; font-size: .7rem; }
+.rs-color.on .sw { outline: 3px solid var(--gold); outline-offset: 2px; }
+.rs-color small { font-size: .75rem; }
