@@ -612,9 +612,9 @@ main#view { padding-bottom: 72px; }
 .egw-toggle b { color: var(--gold); }
 .bible-reader.split { height: 100%; display: flex; flex-direction: column; padding-bottom: 0 !important; max-width: 1180px; }
 .bible-reader.split .bible-top { flex: none; }
-.bible-reader.split .bible-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 58fr) minmax(0, 42fr); gap: 10px; margin-top: 6px; }
+.bible-reader.split .bible-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, var(--egw-h, 42%)); gap: 10px; margin-top: 6px; }
 .bible-reader.split .scripture-pane { overflow-y: auto; -webkit-overflow-scrolling: touch; min-height: 0; padding-right: 2px; }
-.egw-pane { min-height: 0; display: flex; flex-direction: column; background: var(--egw-bg, var(--surface-2)); color: var(--egw-ink, var(--ink)); border: 1px solid var(--line); border-top: 3px solid var(--egw-accent, var(--gold)); border-radius: var(--radius); margin-bottom: calc(8px + env(safe-area-inset-bottom)); }
+.egw-pane { position: relative; min-height: 0; display: flex; flex-direction: column; background: var(--egw-bg, var(--surface-2)); color: var(--egw-ink, var(--ink)); border: 1px solid var(--line); border-top: 3px solid var(--egw-accent, var(--gold)); border-radius: var(--radius); margin-bottom: calc(8px + env(safe-area-inset-bottom)); }
 .egw-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; }
 .egw-head > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .egw-head .btn { white-space: nowrap; padding: 4px 10px; flex: none; }
@@ -637,7 +637,7 @@ main#view { padding-bottom: 72px; }
 body:has(.bible-reader.split) .give-fab { display: none; }
 main:has(.bible-reader.split) { padding-bottom: 0 !important; overflow: hidden; }
 @media (min-width: 900px) {
-  .bible-reader.split .bible-panes { grid-template-rows: none; grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); gap: 18px; }
+  .bible-reader.split .bible-panes { grid-template-rows: none; grid-template-columns: minmax(0, 1fr) var(--egw-w, 380px); gap: 18px; }
   .egw-pane { margin-bottom: 16px; }
 }
 
@@ -671,3 +671,13 @@ main:has(.bible-reader.split) { padding-bottom: 0 !important; overflow: hidden; 
 .rs-color .sw span { width: 30px; height: 22px; border-radius: 6px; border: 1px solid; display: grid; place-items: center; font-size: .7rem; }
 .rs-color.on .sw { outline: 3px solid var(--gold); outline-offset: 2px; }
 .rs-color small { font-size: .75rem; }
+
+/* Handle for resizing the commentary box */
+.egw-grip { position: absolute; left: 0; right: 0; top: -12px; height: 26px; display: grid; place-items: center; cursor: ns-resize; touch-action: none; z-index: 2; }
+.egw-grip span { width: 52px; height: 6px; border-radius: 99px; background: var(--egw-accent, var(--gold)); opacity: .75; box-shadow: 0 0 0 3px var(--egw-bg, var(--surface-2)); }
+.egw-grip:hover span, .egw-grip.dragging span, .egw-grip:focus-visible span { opacity: 1; }
+.egw-grip.dragging span { transform: scale(1.15); }
+@media (min-width: 900px) {
+  .egw-grip { top: 0; bottom: 0; left: -14px; right: auto; width: 14px; height: auto; cursor: ew-resize; }
+  .egw-grip span { width: 5px; height: 44px; }
+}

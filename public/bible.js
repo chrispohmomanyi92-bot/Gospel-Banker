@@ -190,6 +190,7 @@ async function renderChapter(view, list, book, chapter) {
         <div class="verse-bar" id="verseBar" hidden><b></b><button class="btn gold small" type="button">Share ↗</button></div>
       </div>
       ${on ? `<aside class="egw-pane" aria-label="Ellen G. White commentary">
+        <div class="egw-grip" id="egwGrip" role="separator" tabindex="0" aria-label="Drag to make the commentary bigger or smaller"><span></span></div>
         <div class="egw-head"><span>📜 <b>EGW</b> <span class="muted small" id="egwAt"></span></span><span class="spacer"></span>
           ${isStaff() ? '<button type="button" class="btn small gold" id="egwAdd">+ Add</button>' : ''}
           <button type="button" class="btn small ghost" id="egwHide" aria-label="Hide commentary">Hide ✕</button></div>
@@ -203,6 +204,7 @@ async function renderChapter(view, list, book, chapter) {
   $('#readStyle', view).onclick = () => styleSheet(view);
   const scr = $('#scrPane', view);
   const bar = $('#verseBar', view);
+  if (on) wireGrip(view);
   $('#egwToggle', view).onclick = () => { setEgw(!on); renderChapter(view, list, book, chapter); };
   const hide = $('#egwHide', view);
   if (hide) hide.onclick = () => { setEgw(false); renderChapter(view, list, book, chapter); };
@@ -297,4 +299,45 @@ function noteDialog(book, chapter, n, done) {
     const body = { ...Object.fromEntries(new FormData(e.target)), book: book.id, chapter };
     try { await api(saved ? '/bible-notes/' + n.id : '/bible-notes', { method: saved ? 'PUT' : 'POST', body }); dlg.close(); done(); toast('Comment saved.'); } catch (err) { toast(err.message, true); }
   };
+}
+
+// Drag the handle to resize the commentary box: up/down on phones, left/right on wide screens.
+const SIZE_KEY = 'gb_bible_egw_size';
+function wireGrip(view) {
+  const panes = $('.bible-panes', view);
+  const grip = $('#egwGrip', view);
+  const wide = () => matchMedia('(min-width: 900px)').matches;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(SIZE_KEY) || '{}'); } catch {}
+  const apply = () => {
+    if (saved.h) panes.style.setProperty('--egw-h', `${saved.h}%`);
+    if (saved.w) panes.style.setProperty('--egw-w', `${saved.w}px`);
+  };
+  apply();
+  const store = () => { try { localStorage.setItem(SIZE_KEY, JSON.stringify(saved)); } catch {} };
+  const setFrom = (x, y) => {
+    const r = panes.getBoundingClientRect();
+    if (wide()) saved.w = Math.round(Math.min(Math.max(r.right - x, 280), r.width * 0.65));
+    else saved.h = Math.round(Math.min(Math.max(((r.bottom - y) / r.height) * 100, 18), 85));
+    apply();
+  };
+  grip.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    grip.classList.add('dragging');
+    const move = (ev) => setFrom(ev.clientX, ev.clientY);
+    const up = () => { grip.classList.remove('dragging'); grip.removeEventListener('pointermove', move); store(); };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up, { once: true });
+    grip.addEventListener('pointercancel', up, { once: true });
+  });
+  grip.addEventListener('keydown', (e) => {
+    const step = { ArrowUp: 5, ArrowDown: -5, ArrowLeft: 30, ArrowRight: -30 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const r = panes.getBoundingClientRect();
+    if (wide()) saved.w = Math.round(Math.min(Math.max((saved.w || 380) + (Math.abs(step) === 30 ? step : 0), 280), r.width * 0.65));
+    else saved.h = Math.min(Math.max((saved.h || 42) + (Math.abs(step) === 5 ? step : 0), 18), 85);
+    apply(); store();
+  });
 }
