@@ -195,8 +195,7 @@ async function renderChapter(view, list, book, chapter) {
           <button type="button" class="btn small ghost" id="egwHide" aria-label="Hide commentary">Hide ✕</button></div>
         <div class="egw-status muted small" id="egwStatus"></div>
         <div class="egw-list" id="egwList">${notes.length ? notes.map(noteHtml).join('') : `<div class="empty small-empty"><b>No EGW comments on ${esc(ref)} here yet</b>
-          <p><a href="${egwSearch(ref)}" target="_blank" rel="noopener">Search EGW Writings for ${esc(ref)} ↗</a></p></div>`}
-          ${notes.length ? `<p class="muted small egw-foot">Short excerpts from the Ellen G. White Comments in the SDA Bible Commentary. © Ellen G. White Estate. <a href="${egwSearch(ref)}" target="_blank" rel="noopener">More on ${esc(ref)} ↗</a></p>` : ''}</div>
+          <p><a href="${egwSearch(ref)}" target="_blank" rel="noopener">Search EGW Writings for ${esc(ref)} ↗</a></p></div>`}</div>
       </aside>` : ''}
     </div></div>`;
   wireRefForm(view);

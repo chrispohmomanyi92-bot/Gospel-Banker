@@ -626,12 +626,11 @@ main#view { padding-bottom: 72px; }
 .egw-note p { margin: 4px 0 6px; font-family: var(--read-font, Georgia, serif); font-size: calc(var(--read-size, 1.1rem) * .9); line-height: 1.6; }
 .egw-ref { color: var(--egw-accent, var(--gold)); font-weight: 700; font-size: .78rem; text-decoration: none; text-transform: uppercase; letter-spacing: .4px; }
 .egw-title { display: block; margin-top: 2px; }
-.egw-src a, .egw-foot a { color: var(--egw-accent, var(--gold)); }
+.egw-src a { color: var(--egw-accent, var(--gold)); }
 .egw-pane .muted { color: color-mix(in srgb, var(--egw-ink, var(--ink)) 65%, transparent); }
 .egw-pane .btn.ghost { color: var(--egw-ink, var(--ink)); border-color: color-mix(in srgb, var(--egw-accent, var(--gold)) 45%, transparent); background: transparent; }
 .egw-pane .btn.gold { background: var(--egw-accent, var(--gold)); }
 .egw-none { background: var(--egw-card, var(--surface)); border: 1px dashed color-mix(in srgb, var(--egw-accent, var(--gold)) 50%, transparent); border-radius: 12px; padding: 10px 12px; margin: 4px 0 6px; color: var(--egw-ink, var(--ink)); }
-.egw-foot { margin: 6px 2px 0; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--gold); cursor: pointer; font: inherit; }
 .scripture .verse .note-dot { font-size: .72rem; margin-left: 5px; opacity: .75; }
 .bible-reader.split .verse-bar { bottom: 6px; }
