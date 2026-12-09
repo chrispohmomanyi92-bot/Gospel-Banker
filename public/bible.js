@@ -1,6 +1,6 @@
 // King James Version Bible reader. The text (public domain) is served as static
 // files, one per book, so chapters you have read stay available offline.
-import { esc, toast } from './app.js';
+import { api, esc, toast, state } from './app.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const BASE = '/bible/kjv';
@@ -87,10 +87,76 @@ function renderChapters(view, book) {
     <div class="chapter-grid">${Array.from({ length: book.chapters }, (_, i) => `<a href="#/bible/${book.id}/${i + 1}">${i + 1}</a>`).join('')}</div></div>`;
 }
 
+// EGW commentary: on by default; the reader can hide it and the choice is remembered.
+const EGW_KEY = 'gb_bible_egw';
+const egwOn = () => { try { return localStorage.getItem(EGW_KEY) !== 'off'; } catch { return true; } };
+const setEgw = (on) => { try { localStorage.setItem(EGW_KEY, on ? 'on' : 'off'); } catch {} };
+const isStaff = () => ['admin', 'moderator'].includes(state.user?.role);
+// Reading styles: font, text size and commentary box colour, remembered on the device.
+const STYLE_KEY = 'gb_bible_style';
+export const READ_FONTS = [
+  { id: 'georgia', name: 'Georgia', css: 'Georgia, "Times New Roman", serif' },
+  { id: 'lora', name: 'Lora', css: '"GB Lora", Georgia, serif' },
+  { id: 'merriweather', name: 'Merriweather', css: '"GB Merriweather", Georgia, serif' },
+  { id: 'garamond', name: 'EB Garamond', css: '"GB Garamond", Georgia, serif' },
+  { id: 'opensans', name: 'Open Sans', css: '"GB Open Sans", system-ui, sans-serif' },
+  { id: 'nunito', name: 'Nunito (rounded)', css: '"GB Nunito", system-ui, sans-serif' },
+  { id: 'atkinson', name: 'Atkinson (easy to read)', css: '"GB Atkinson", system-ui, sans-serif' },
+];
+// [id, name, box background, card background, accent, text]
+export const EGW_COLORS = [
+  ['gold', 'Gold', '#fbf3e0', '#fffdf7', '#c8962c', '#1a2238'],
+  ['blue', 'Sky blue', '#e6f0fb', '#f7fbff', '#2f6fb5', '#13243d'],
+  ['green', 'Green', '#e7f4ea', '#f8fdf9', '#2e8b57', '#14301f'],
+  ['purple', 'Lavender', '#efeafa', '#fbf9ff', '#6b4fb3', '#251a40'],
+  ['rose', 'Rose', '#fbe9ee', '#fffafb', '#b8476a', '#3d1522'],
+  ['sand', 'Sand', '#f3ece0', '#fbf8f2', '#8a6a3b', '#2e2416'],
+  ['grey', 'Grey', '#eceef1', '#fafbfc', '#56606e', '#1d2228'],
+  ['night', 'Night', '#131b2e', '#1b2540', '#e8b84a', '#e9ecf4'],
+];
+const readStyle = () => { try { return { font: 'georgia', size: 1.1, color: 'gold', ...JSON.parse(localStorage.getItem(STYLE_KEY) || '{}') }; } catch { return { font: 'georgia', size: 1.1, color: 'gold' }; } };
+const saveStyle = (st) => { try { localStorage.setItem(STYLE_KEY, JSON.stringify(st)); } catch {} };
+function applyStyle(el, st) {
+  const f = READ_FONTS.find((x) => x.id === st.font) || READ_FONTS[0];
+  const c = EGW_COLORS.find((x) => x[0] === st.color) || EGW_COLORS[0];
+  el.style.setProperty('--read-font', f.css);
+  el.style.setProperty('--read-size', `${st.size}rem`);
+  ['--egw-bg', '--egw-card', '--egw-accent', '--egw-ink'].forEach((k, i) => el.style.setProperty(k, c[i + 2]));
+}
+function styleSheet(view, onChange) {
+  const st = readStyle();
+  const dlg = document.createElement('dialog');
+  dlg.className = 'sheet read-style';
+  const draw = () => {
+    dlg.innerHTML = `<div class="row"><h3 style="margin:0">Reading style</h3><span class="spacer"></span><button class="btn small ghost" type="button" data-close>Done</button></div>
+      <div class="rs-label">Text size</div>
+      <div class="row rs-size"><button class="btn ghost" type="button" data-size="-1" aria-label="Smaller text">A−</button>
+        <span class="rs-size-val">${Math.round(st.size / 1.1 * 100)}%</span>
+        <button class="btn ghost" type="button" data-size="1" aria-label="Bigger text">A+</button></div>
+      <div class="rs-label">Font</div>
+      <div class="rs-fonts">${READ_FONTS.map((f) => `<button type="button" class="rs-font${f.id === st.font ? ' on' : ''}" data-font="${f.id}" style="font-family:${esc(f.css)}">
+        <b>${esc(f.name)}</b><span>In the beginning was the Word</span></button>`).join('')}</div>
+      <div class="rs-label">Commentary box colour</div>
+      <div class="rs-colors">${EGW_COLORS.map(([id, name, bg, card, acc, ink]) => `<button type="button" class="rs-color${id === st.color ? ' on' : ''}" data-color="${id}" aria-label="${name}">
+        <span class="sw" style="background:${bg};border-color:${acc}"><span style="background:${card};color:${ink};border-color:${acc}">📜</span></span><small>${name}</small></button>`).join('')}</div>`;
+    dlg.querySelector('[data-close]').onclick = () => dlg.close();
+    dlg.querySelectorAll('[data-font]').forEach((b) => (b.onclick = () => { st.font = b.dataset.font; change(); }));
+    dlg.querySelectorAll('[data-color]').forEach((b) => (b.onclick = () => { st.color = b.dataset.color; change(); }));
+    dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { st.size = Math.round(Math.min(1.7, Math.max(0.85, st.size + Number(b.dataset.size) * 0.1)) * 100) / 100; change(); }));
+  };
+  const change = () => { saveStyle(st); applyStyle(view.querySelector('.bible-reader'), st); onChange?.(); draw(); };
+  draw();
+  document.body.append(dlg); dlg.showModal();
+  dlg.onclose = () => dlg.remove();
+  dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
+}
+const span = (n) => (n.verse_to > n.verse_from ? `${n.verse_from}–${n.verse_to}` : `${n.verse_from}`);
+
 async function renderChapter(view, list, book, chapter) {
   const verse = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('v')) || null;
   view.innerHTML = '<div class="page narrow"><div class="empty">Opening…</div></div>';
-  const text = await bookText(book.id);
+  const on = egwOn();
+  const [text, notes] = await Promise.all([bookText(book.id), on ? api(`/bible-notes/${book.id}/${chapter}`).catch(() => []) : []]);
   const verses = text[chapter - 1] || [];
   saveLast(book.id, chapter, book.name);
   const prev = chapter > 1 ? [book.id, chapter - 1] : book.id > 1 ? [book.id - 1, list[book.id - 2].chapters] : null;
@@ -100,17 +166,81 @@ async function renderChapter(view, list, book, chapter) {
     ${prev ? `<a class="btn ghost small" href="#/bible/${prev[0]}/${prev[1]}">‹ ${esc(label(prev))}</a>` : '<span></span>'}
     <span class="spacer"></span>
     ${next ? `<a class="btn ghost small" href="#/bible/${next[0]}/${next[1]}">${esc(label(next))} ›</a>` : ''}</div>`;
-  view.innerHTML = `<div class="page narrow bible-reader">
-    <div class="row"><a href="#/bible" class="muted small" style="text-decoration:none">← Books</a><span class="spacer"></span><a href="#/bible/${book.id}" class="muted small" style="text-decoration:none">Chapters</a></div>
-    <h2 style="margin:6px 0 2px">${esc(book.name)} ${chapter}</h2>
-    <div class="muted small" style="margin-bottom:10px">King James Version · tap a verse to share it</div>
-    ${refForm()}
-    <div class="scripture">${verses.map((v, i) => `<p class="verse${verse === i + 1 ? ' hl' : ''}" id="v${i + 1}" data-v="${i + 1}"><sup>${i + 1}</sup>${esc(v)}</p>`).join('')}</div>
-    ${nav}
-    <div class="verse-bar" id="verseBar" hidden><b></b><button class="btn gold small" type="button">Share ↗</button></div></div>`;
+  const noted = new Set(notes.flatMap((n) => Array.from({ length: n.verse_to - n.verse_from + 1 }, (_, i) => n.verse_from + i)));
+  const ref = `${book.name} ${chapter}`;
+  const egwSearch = (r) => `https://egwwritings.org/search?query=${encodeURIComponent(r)}`;
+  const noteHtml = (n) => `<article class="egw-note" data-from="${n.verse_from}" data-to="${n.verse_to}">
+      <a class="egw-ref" href="#/bible/${book.id}/${chapter}?v=${n.verse_from}" data-jump="${n.verse_from}">${esc(ref)}:${span(n)}</a>
+      ${n.title ? `<b class="egw-title">${esc(n.title)}</b>` : ''}
+      <p>${esc(n.text)}</p>
+      <div class="muted small egw-src">${esc(n.source)}${n.link ? ` · <a href="${esc(n.link)}" target="_blank" rel="noopener">Read the full comment ↗</a>` : ''}
+        ${isStaff() && !n.starter ? ` · <button type="button" class="linkbtn" data-edit="${n.id}">Edit</button>` : ''}</div></article>`;
+  view.innerHTML = `<div class="page bible-reader${on ? ' split' : ' narrow'}">
+    <div class="row bible-top"><a href="#/bible" class="muted small" style="text-decoration:none">← Books</a><span class="spacer"></span>
+      <button type="button" class="egw-toggle${on ? ' on' : ''}" id="egwToggle" aria-pressed="${on}">📜 EGW commentary: <b>${on ? 'On' : 'Off'}</b></button>
+      <button type="button" class="aa-btn" id="readStyle" aria-label="Reading style: font, size and colours">Aa</button>
+      <a href="#/bible/${book.id}" class="muted small" style="text-decoration:none">Chapters</a></div>
+    <div class="bible-panes">
+      <div class="scripture-pane" id="scrPane">
+        <h2 style="margin:6px 0 2px">${esc(ref)}</h2>
+        <div class="muted small" style="margin-bottom:10px">King James Version · tap a verse to share it${on ? ' or see its commentary' : ''}</div>
+        ${refForm()}
+        <div class="scripture">${verses.map((v, i) => `<p class="verse${verse === i + 1 ? ' hl' : ''}${on && noted.has(i + 1) ? ' has-note' : ''}" id="v${i + 1}" data-v="${i + 1}"><sup>${i + 1}</sup>${esc(v)}${on && noted.has(i + 1) ? '<span class="note-dot" title="EGW comment">📜</span>' : ''}</p>`).join('')}</div>
+        ${nav}
+        <div class="verse-bar" id="verseBar" hidden><b></b><button class="btn gold small" type="button">Share ↗</button></div>
+      </div>
+      ${on ? `<aside class="egw-pane" aria-label="Ellen G. White commentary">
+        <div class="egw-head"><span>📜 <b>EGW</b> <span class="muted small" id="egwAt"></span></span><span class="spacer"></span>
+          ${isStaff() ? '<button type="button" class="btn small gold" id="egwAdd">+ Add</button>' : ''}
+          <button type="button" class="btn small ghost" id="egwHide" aria-label="Hide commentary">Hide ✕</button></div>
+        <div class="egw-status muted small" id="egwStatus"></div>
+        <div class="egw-list" id="egwList">${notes.length ? notes.map(noteHtml).join('') : `<div class="empty small-empty"><b>No EGW comments on ${esc(ref)} here yet</b>
+          <p><a href="${egwSearch(ref)}" target="_blank" rel="noopener">Search EGW Writings for ${esc(ref)} ↗</a></p></div>`}</div>
+      </aside>` : ''}
+    </div></div>`;
   wireRefForm(view);
-  if (verse) $(`#v${verse}`, view)?.scrollIntoView({ block: 'center' });
+  applyStyle($('.bible-reader', view), readStyle());
+  $('#readStyle', view).onclick = () => styleSheet(view);
+  const scr = $('#scrPane', view);
   const bar = $('#verseBar', view);
+  $('#egwToggle', view).onclick = () => { setEgw(!on); renderChapter(view, list, book, chapter); };
+  const hide = $('#egwHide', view);
+  if (hide) hide.onclick = () => { setEgw(false); renderChapter(view, list, book, chapter); };
+
+  // Keep the commentary beside the verse being read: the first verse in view (or the one tapped).
+  let shown = null;
+  const syncTo = (v) => {
+    if (!on || !notes.length || v === shown) return;
+    shown = v;
+    $('#egwAt', view).textContent = `· ${ref}:${v}`;
+    const cards = [...view.querySelectorAll('.egw-note')];
+    const here = cards.filter((c) => Number(c.dataset.from) <= v && v <= Number(c.dataset.to));
+    cards.forEach((c) => { c.hidden = !here.includes(c); });
+    const next = cards.find((c) => Number(c.dataset.from) > v);
+    const prev = [...cards].reverse().find((c) => Number(c.dataset.to) < v);
+    const status = $('#egwStatus', view);
+    status.innerHTML = here.length ? '' : `<div class="egw-none"><b>No EGW comment on verse ${v}.</b>
+      <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${prev ? `<button type="button" class="btn small ghost" data-go="${prev.dataset.from}">‹ Verse ${prev.dataset.from}</button>` : ''}
+      ${next ? `<button type="button" class="btn small ghost" data-go="${next.dataset.from}">Next comment: verse ${next.dataset.from} ›</button>` : ''}</div></div>`;
+    status.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => $(`#v${b.dataset.go}`, view)?.scrollIntoView({ block: 'start', behavior: 'smooth' })));
+    $('#egwList', view).scrollTop = 0;
+  };
+  let ticking = false;
+  let pinnedUntil = 0; // a tapped verse wins over the scroll position for a moment
+  const onScroll = () => {
+    if (ticking || Date.now() < pinnedUntil) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      const top = scr.getBoundingClientRect().top + 8;
+      const first = [...scr.querySelectorAll('.verse')].find((p) => p.getBoundingClientRect().bottom > top);
+      if (first) syncTo(Number(first.dataset.v));
+    });
+  };
+  if (on) scr.addEventListener('scroll', onScroll, { passive: true });
+
+  if (verse) $(`#v${verse}`, view)?.scrollIntoView({ block: on ? 'start' : 'center' });
+  syncTo(verse || 1);
   let picked = verse && verse <= verses.length ? verse : null;
   if (picked) { bar.hidden = false; $('b', bar).textContent = `${book.name} ${chapter}:${picked}`; }
   $('.scripture', view).onclick = (e) => {
@@ -119,15 +249,52 @@ async function renderChapter(view, list, book, chapter) {
     view.querySelectorAll('.verse.hl').forEach((x) => x !== p && x.classList.remove('hl'));
     picked = p.classList.toggle('hl') ? Number(p.dataset.v) : null;
     bar.hidden = !picked;
-    if (picked) $('b', bar).textContent = `${book.name} ${chapter}:${picked}`;
+    if (picked) { $('b', bar).textContent = `${book.name} ${chapter}:${picked}`; pinnedUntil = Date.now() + 800; shown = null; syncTo(picked); }
   };
+  view.querySelectorAll('[data-jump]').forEach((a) => (a.onclick = (e) => {
+    e.preventDefault();
+    const p = $(`#v${a.dataset.jump}`, view);
+    p?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }));
   $('button', bar).onclick = async () => {
     if (!picked) return;
-    const ref = `${book.name} ${chapter}:${picked}`;
-    const body = `“${verses[picked - 1]}” (${ref}, KJV). Shared from The Gospel Banker`;
+    const r = `${book.name} ${chapter}:${picked}`;
+    const body = `“${verses[picked - 1]}” (${r}, KJV). Shared from The Gospel Banker`;
     try {
       if (navigator.share) await navigator.share({ text: body });
-      else { await navigator.clipboard.writeText(body); toast(`${ref} copied. Paste it anywhere to share.`); }
+      else { await navigator.clipboard.writeText(body); toast(`${r} copied. Paste it anywhere to share.`); }
     } catch { /* cancelled */ }
+  };
+  const reload = () => renderChapter(view, list, book, chapter);
+  const add = $('#egwAdd', view);
+  if (add) add.onclick = () => noteDialog(book, chapter, { verse_from: picked || shown || 1 }, reload);
+  view.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => noteDialog(book, chapter, notes.find((n) => String(n.id) === b.dataset.edit), reload)));
+}
+
+function noteDialog(book, chapter, n, done) {
+  const saved = Boolean(n?.id);
+  const dlg = document.createElement('dialog');
+  dlg.innerHTML = `<form><h3>${saved ? 'Edit' : 'Add'} EGW comment · ${esc(book.name)} ${chapter}</h3>
+    <p class="muted small">The EGW Bible Commentary is copyrighted by the Ellen G. White Estate. Add short quotes with their reference, or longer text only if you have permission.</p>
+    <div class="row"><label class="field" style="flex:1"><span>From verse</span><input type="number" name="verse_from" min="1" max="200" required value="${n?.verse_from ?? 1}"></label>
+      <label class="field" style="flex:1"><span>To verse (optional)</span><input type="number" name="verse_to" min="1" max="200" value="${n?.verse_to && n.verse_to !== n.verse_from ? n.verse_to : ''}"></label></div>
+    <label class="field"><span>Heading (optional)</span><input type="text" name="title" maxlength="160" value="${esc(n?.title || '')}" placeholder="e.g. The Eternity of Christ"></label>
+    <label class="field"><span>Comment</span><textarea name="text" rows="6" required maxlength="6000">${esc(n?.text || '')}</textarea></label>
+    <label class="field"><span>Source</span><input type="text" name="source" required maxlength="300" value="${esc(n?.source || '')}" placeholder="e.g. SDA Bible Commentary, vol. 5, p. 1126"></label>
+    <label class="field"><span>Link to the full comment (optional)</span><input type="url" name="link" maxlength="500" value="${esc(n?.link || '')}" placeholder="https://egwwritings.org/…"></label>
+    <div class="row">${saved ? '<button class="btn danger small" type="button" id="delNote">Delete</button>' : ''}<span class="spacer"></span>
+      <button class="btn ghost" type="button" id="cancelNote">Cancel</button><button class="btn">${saved ? 'Save' : 'Add comment'}</button></div></form>`;
+  document.body.append(dlg); dlg.showModal();
+  dlg.onclose = () => dlg.remove();
+  $('#cancelNote', dlg).onclick = () => dlg.close();
+  const del = $('#delNote', dlg);
+  if (del) del.onclick = async () => {
+    if (!confirm('Delete this comment?')) return;
+    try { await api('/bible-notes/' + n.id, { method: 'DELETE' }); dlg.close(); done(); } catch (err) { toast(err.message, true); }
+  };
+  $('form', dlg).onsubmit = async (e) => {
+    e.preventDefault();
+    const body = { ...Object.fromEntries(new FormData(e.target)), book: book.id, chapter };
+    try { await api(saved ? '/bible-notes/' + n.id : '/bible-notes', { method: saved ? 'PUT' : 'POST', body }); dlg.close(); done(); toast('Comment saved.'); } catch (err) { toast(err.message, true); }
   };
 }
