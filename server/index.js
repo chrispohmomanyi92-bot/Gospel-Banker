@@ -341,7 +341,7 @@ registerOrderRoutes(app, { auth, isStaff, screen, directMessage });
 registerDonateRoutes(app, { auth });
 registerJobRoutes(app, { auth, isStaff, screen, directMessage });
 registerHymnRoutes(app, { auth, staffOnly });
-registerBibleNoteRoutes(app, { auth, staffOnly });
+registerBibleNoteRoutes(app, { auth, isStaff });
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.get(/^\/(?!api|socket\.io|media).*/, (req, res) => res.sendFile(fileURLToPath(new URL('../public/index.html', import.meta.url))));

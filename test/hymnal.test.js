@@ -105,3 +105,23 @@ test('EGW Bible comments: starter excerpts for John 1, staff can add with a sour
   assert.equal(john3.length, 1);
   assert.equal(john3[0].verse_to, 16);
 });
+
+test('a reader\'s own Bible notes are private; admin comments are shared', async () => {
+  const h = (t) => ({ 'content-type': 'application/json', authorization: 'Bearer ' + t });
+  const reg = async (u) => (await (await fetch(base + '/auth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: u, password: 'password123', display_name: u }) })).json()).token;
+  const ann = await reg('reader_ann'), ben = await reg('reader_ben');
+  const admin = await login('admin', 'changeme123');
+  const mine = await fetch(base + '/bible-notes', { method: 'POST', headers: h(ann), body: JSON.stringify({ book: 1, chapter: 1, verse_from: 1, text: 'My own thought', shared: true }) });
+  assert.equal(mine.status, 200, 'a member needs no source for a private note');
+  const note = await mine.json();
+  assert.equal(note.mine, true, 'a member cannot share with everyone');
+  await fetch(base + '/bible-notes', { method: 'POST', headers: h(admin), body: JSON.stringify({ book: 1, chapter: 1, verse_from: 2, text: 'For all', source: 'PP 44' }) });
+  const forAnn = await (await fetch(base + '/bible-notes/1/1', { headers: h(ann) })).json();
+  const forBen = await (await fetch(base + '/bible-notes/1/1', { headers: h(ben) })).json();
+  assert.deepEqual(forAnn.map((n) => n.text).sort(), ['For all', 'My own thought']);
+  assert.deepEqual(forBen.map((n) => n.text), ['For all']);
+  assert.equal((await fetch(base + '/bible-notes/' + note.id, { method: 'DELETE', headers: h(ben) })).status, 404, "others cannot touch it");
+  const shared = forBen[0];
+  assert.equal((await fetch(base + '/bible-notes/' + shared.id, { method: 'DELETE', headers: h(ann) })).status, 403, 'members cannot delete shared comments');
+  assert.equal((await fetch(base + '/bible-notes/' + note.id, { method: 'DELETE', headers: h(ann) })).status, 200);
+});

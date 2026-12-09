@@ -681,3 +681,8 @@ main:has(.bible-reader.split) { padding-bottom: 0 !important; overflow: hidden; 
   .egw-grip { top: 0; bottom: 0; left: -14px; right: auto; width: 14px; height: auto; cursor: ew-resize; }
   .egw-grip span { width: 5px; height: 44px; }
 }
+.egw-note.mine { border-style: dashed; }
+.mine-tag { display: block; font-size: .72rem; font-weight: 600; color: var(--egw-accent, var(--gold)); margin-bottom: 2px; }
+.note-who { display: grid; gap: 8px; margin-bottom: 12px; }
+.note-who small { display: block; color: var(--muted); }
+.shared-only[hidden] { display: none; }

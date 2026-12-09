@@ -169,12 +169,13 @@ async function renderChapter(view, list, book, chapter) {
   const noted = new Set(notes.flatMap((n) => Array.from({ length: n.verse_to - n.verse_from + 1 }, (_, i) => n.verse_from + i)));
   const ref = `${book.name} ${chapter}`;
   const egwSearch = (r) => `https://egwwritings.org/search?query=${encodeURIComponent(r)}`;
-  const noteHtml = (n) => `<article class="egw-note" data-from="${n.verse_from}" data-to="${n.verse_to}">
+  const noteHtml = (n) => `<article class="egw-note${n.mine ? ' mine' : ''}" data-from="${n.verse_from}" data-to="${n.verse_to}">
+      ${n.mine ? '<span class="mine-tag">🔒 My note · only you can see it</span>' : ''}
       <a class="egw-ref" href="#/bible/${book.id}/${chapter}?v=${n.verse_from}" data-jump="${n.verse_from}">${esc(ref)}:${span(n)}</a>
       ${n.title ? `<b class="egw-title">${esc(n.title)}</b>` : ''}
       <p>${esc(n.text)}</p>
-      <div class="muted small egw-src">${esc(n.source)}${n.link ? ` · <a href="${esc(n.link)}" target="_blank" rel="noopener">Read the full comment ↗</a>` : ''}
-        ${isStaff() && !n.starter ? ` · <button type="button" class="linkbtn" data-edit="${n.id}">Edit</button>` : ''}</div></article>`;
+      <div class="muted small egw-src">${[n.source ? esc(n.source) : '', n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">${n.mine ? 'Link' : 'Read the full comment'} ↗</a>` : '',
+        n.mine || (isStaff() && !n.starter) ? `<button type="button" class="linkbtn" data-edit="${n.id}">Edit</button>` : ''].filter(Boolean).join(' · ')}</div></article>`;
   view.innerHTML = `<div class="page bible-reader${on ? ' split' : ' narrow'}">
     <div class="row bible-top"><a href="#/bible" class="muted small" style="text-decoration:none">← Books</a><span class="spacer"></span>
       <button type="button" class="egw-toggle${on ? ' on' : ''}" id="egwToggle" aria-pressed="${on}">📜 EGW commentary: <b>${on ? 'On' : 'Off'}</b></button>
@@ -192,7 +193,7 @@ async function renderChapter(view, list, book, chapter) {
       ${on ? `<aside class="egw-pane" aria-label="Ellen G. White commentary">
         <div class="egw-grip" id="egwGrip" role="separator" tabindex="0" aria-label="Drag to make the commentary bigger or smaller"><span></span></div>
         <div class="egw-head"><span>📜 <b>EGW</b> <span class="muted small" id="egwAt"></span></span><span class="spacer"></span>
-          ${isStaff() ? '<button type="button" class="btn small gold" id="egwAdd">+ Add</button>' : ''}
+          <button type="button" class="btn small gold" id="egwAdd" aria-label="${isStaff() ? 'Add a comment or a note' : 'Add my own note'}">+ ${isStaff() ? 'Add' : 'My note'}</button>
           <button type="button" class="btn small ghost" id="egwHide" aria-label="Hide commentary">Hide ✕</button></div>
         <div class="egw-status muted small" id="egwStatus"></div>
         <div class="egw-list" id="egwList">${notes.length ? notes.map(noteHtml).join('') : `<div class="empty small-empty"><b>No EGW comments on ${esc(ref)} here yet</b>
@@ -275,29 +276,49 @@ async function renderChapter(view, list, book, chapter) {
 
 function noteDialog(book, chapter, n, done) {
   const saved = Boolean(n?.id);
+  const staff = isStaff();
+  // Members only write private notes. Staff choose: shared with everyone (default) or private.
+  const shared0 = saved ? !n.mine : staff;
   const dlg = document.createElement('dialog');
-  dlg.innerHTML = `<form><h3>${saved ? 'Edit' : 'Add'} EGW comment · ${esc(book.name)} ${chapter}</h3>
-    <p class="muted small">The EGW Bible Commentary is copyrighted by the Ellen G. White Estate. Add short quotes with their reference, or longer text only if you have permission.</p>
+  dlg.innerHTML = `<form><h3>${saved ? 'Edit' : 'Add'} <span class="dlg-kind">${shared0 ? 'EGW comment' : 'my note'}</span> · ${esc(book.name)} ${chapter}</h3>
+    ${staff && !saved ? `<div class="choice note-who">
+      <label><input type="radio" name="shared" value="1" ${shared0 ? 'checked' : ''}> <span><b>EGW comment for everyone</b><small>All readers will see it</small></span></label>
+      <label><input type="radio" name="shared" value="0" ${shared0 ? '' : 'checked'}> <span><b>🔒 My private note</b><small>Only you will see it</small></span></label></div>`
+      : `<p class="muted small">${shared0 ? 'This comment is shown to every reader.' : '🔒 Only you can see this note.'}</p>`}
     <div class="row"><label class="field" style="flex:1"><span>From verse</span><input type="number" name="verse_from" min="1" max="200" required value="${n?.verse_from ?? 1}"></label>
       <label class="field" style="flex:1"><span>To verse (optional)</span><input type="number" name="verse_to" min="1" max="200" value="${n?.verse_to && n.verse_to !== n.verse_from ? n.verse_to : ''}"></label></div>
     <label class="field"><span>Heading (optional)</span><input type="text" name="title" maxlength="160" value="${esc(n?.title || '')}" placeholder="e.g. The Eternity of Christ"></label>
-    <label class="field"><span>Comment</span><textarea name="text" rows="6" required maxlength="6000">${esc(n?.text || '')}</textarea></label>
-    <label class="field"><span>Source</span><input type="text" name="source" required maxlength="300" value="${esc(n?.source || '')}" placeholder="e.g. SDA Bible Commentary, vol. 5, p. 1126"></label>
-    <label class="field"><span>Link to the full comment (optional)</span><input type="url" name="link" maxlength="500" value="${esc(n?.link || '')}" placeholder="https://egwwritings.org/…"></label>
+    <label class="field"><span>${staff ? 'Comment or note' : 'My note'}</span><textarea name="text" rows="6" required maxlength="6000">${esc(n?.text || '')}</textarea></label>
+    <div class="shared-only">
+      <p class="muted small">The EGW Bible Commentary is copyrighted by the Ellen G. White Estate. Add short quotes with their reference, or longer text only if you have permission.</p>
+    </div>
+    <label class="field"><span class="src-label">Source</span><input type="text" name="source" maxlength="300" value="${esc(n?.source || '')}" placeholder="e.g. SDA Bible Commentary, vol. 5, p. 1126"></label>
+    <label class="field"><span>Link (optional)</span><input type="url" name="link" maxlength="500" value="${esc(n?.link || '')}" placeholder="https://egwwritings.org/…"></label>
     <div class="row">${saved ? '<button class="btn danger small" type="button" id="delNote">Delete</button>' : ''}<span class="spacer"></span>
-      <button class="btn ghost" type="button" id="cancelNote">Cancel</button><button class="btn">${saved ? 'Save' : 'Add comment'}</button></div></form>`;
+      <button class="btn ghost" type="button" id="cancelNote">Cancel</button><button class="btn">${saved ? 'Save' : 'Add'}</button></div></form>`;
   document.body.append(dlg); dlg.showModal();
   dlg.onclose = () => dlg.remove();
+  const form = $('form', dlg);
+  const isShared = () => (staff && !saved ? form.shared.value === '1' : shared0);
+  const sync = () => {
+    const sh = isShared();
+    $('.shared-only', dlg).hidden = !sh;
+    form.source.required = sh;
+    $('.src-label', dlg).textContent = sh ? 'Source' : 'Source (optional)';
+    $('.dlg-kind', dlg).textContent = sh ? 'EGW comment' : 'my note';
+  };
+  form.querySelectorAll('[name="shared"]').forEach((r) => (r.onchange = sync));
+  sync();
   $('#cancelNote', dlg).onclick = () => dlg.close();
   const del = $('#delNote', dlg);
   if (del) del.onclick = async () => {
-    if (!confirm('Delete this comment?')) return;
+    if (!confirm(n.mine ? 'Delete your note?' : 'Delete this comment for everyone?')) return;
     try { await api('/bible-notes/' + n.id, { method: 'DELETE' }); dlg.close(); done(); } catch (err) { toast(err.message, true); }
   };
-  $('form', dlg).onsubmit = async (e) => {
+  form.onsubmit = async (e) => {
     e.preventDefault();
-    const body = { ...Object.fromEntries(new FormData(e.target)), book: book.id, chapter };
-    try { await api(saved ? '/bible-notes/' + n.id : '/bible-notes', { method: saved ? 'PUT' : 'POST', body }); dlg.close(); done(); toast('Comment saved.'); } catch (err) { toast(err.message, true); }
+    const body = { ...Object.fromEntries(new FormData(e.target)), book: book.id, chapter, shared: isShared() };
+    try { await api(saved ? '/bible-notes/' + n.id : '/bible-notes', { method: saved ? 'PUT' : 'POST', body }); dlg.close(); done(); toast(isShared() ? 'Comment saved for everyone.' : 'Note saved. Only you can see it.'); } catch (err) { toast(err.message, true); }
   };
 }
 
