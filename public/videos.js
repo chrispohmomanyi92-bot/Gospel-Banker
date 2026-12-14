@@ -330,9 +330,15 @@ async function renderBrowse(view, sub, arg) {
     // Home: a shelf per topic that has uploads, YouTube-style.
     const latest = await api('/videos?limit=100' + kq);
     if (!latest.length) { body.innerHTML = gridHtml([]); return; }
-    const shelves = categories.filter((c) => latest.some((v) => hasTopic(v, c.key)));
-    body.innerHTML = `<h3>Latest</h3>${gridHtml(latest.slice(0, 8))}` + shelves.map((c) => {
-      const vids = latest.filter((v) => hasTopic(v, c.key)).slice(0, 4);
+    // Each video shows only once here: the newest under "Latest", the rest on the shelf of
+    // their first topic. Topic pages and "See all" still list every video with that topic.
+    const top = latest.slice(0, 8);
+    const homeTopic = (v) => categories.find((c) => hasTopic(v, c.key) && (v.topics?.[0]?.key ?? v.category) === c.key)
+      || categories.find((c) => hasTopic(v, c.key));
+    const rest = latest.slice(8);
+    const shelves = categories.filter((c) => rest.some((v) => homeTopic(v) === c));
+    body.innerHTML = `<h3>Latest</h3>${gridHtml(top)}` + shelves.map((c) => {
+      const vids = rest.filter((v) => homeTopic(v) === c).slice(0, 4);
       return `<div class="row" style="margin-top:24px"><h3 style="flex:1;margin:0">${c.icon} ${esc(c.label)}</h3><a href="${withKind('#/videos/c/' + c.key, kind)}" class="small">See all ›</a></div>${gridHtml(vids)}`;
     }).join('');
   }
