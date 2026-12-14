@@ -686,3 +686,8 @@ main:has(.bible-reader.split) { padding-bottom: 0 !important; overflow: hidden; 
 .note-who { display: grid; gap: 8px; margin-bottom: 12px; }
 .note-who small { display: block; color: var(--muted); }
 .shared-only[hidden] { display: none; }
+
+/* Audio sermons shelf (Sermons page) */
+.audio-shelf .acard { width: 200px; margin: 0; text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: 4px; }
+.acard-icon { font-size: 1.5rem; }
+.acard-site { margin-top: auto; padding-top: 6px; color: var(--gold, #b8860b); font-weight: 600; }
