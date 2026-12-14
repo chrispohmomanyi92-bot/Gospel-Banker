@@ -27,6 +27,7 @@ export const VIDEO_CATEGORIES = [
   { key: 'events', label: 'Camp Meetings & Events', icon: '⛪' },
 ];
 export const MAX_TOPICS = 5;          // topics one upload can be tagged with
+const REPEAT_VIEW_HOURS = Number(process.env.REPEAT_VIEW_HOURS) || 1; // a person's repeat view counts again after this
 const MAX_PENDING_TOPICS = 10;        // new topics one member can have waiting for review
 
 db.exec(`
@@ -78,6 +79,7 @@ export function addColumn(table, column, definition) {
 addColumn('videos', 'kind', "TEXT NOT NULL DEFAULT 'video'");   // video | audio | file
 addColumn('videos', 'speaker', "TEXT NOT NULL DEFAULT ''");     // preacher, author or artist
 addColumn('videos', 'original_name', "TEXT NOT NULL DEFAULT ''");
+addColumn('video_views', 'last_at', "TEXT NOT NULL DEFAULT ''"); // when this person's view last counted
 addColumn('users', 'channel_name', "TEXT NOT NULL DEFAULT ''");
 addColumn('users', 'channel_about', "TEXT NOT NULL DEFAULT ''");
 addColumn('users', 'channel_country', "TEXT NOT NULL DEFAULT ''"); // two-letter code, e.g. KE
@@ -458,10 +460,13 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
     res.json({ topics: visibleTopics(v.id, req.user), message: waiting ? 'Saved. New topics show to everyone once a moderator approves them.' : 'Topics saved.' });
   });
 
-  // One view per signed-in person per video.
+  // Every watch counts, but the same person's repeat views of one video count at most
+  // once per REPEAT_VIEW_HOURS, so refreshing or reopening the page can't inflate it.
   app.post('/api/videos/:id/view', auth, (req, res) => {
     const vid = Number(req.params.id);
-    if (q('INSERT OR IGNORE INTO video_views (video_id, user_id) VALUES (?, ?)').run(vid, req.user.id).changes) {
+    if (q(`INSERT INTO video_views (video_id, user_id, last_at) VALUES (?, ?, datetime('now'))
+      ON CONFLICT (video_id, user_id) DO UPDATE SET last_at = datetime('now')
+      WHERE last_at < datetime('now', ?)`).run(vid, req.user.id, `-${REPEAT_VIEW_HOURS} hours`).changes) {
       q('UPDATE videos SET views = views + 1 WHERE id = ?').run(vid);
     }
     res.json({ views: q('SELECT views FROM videos WHERE id = ?').get(vid)?.views || 0 });
