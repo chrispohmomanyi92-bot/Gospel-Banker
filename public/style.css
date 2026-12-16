@@ -497,14 +497,22 @@ main#view { padding-bottom: 72px; }
 }
 
 /* ---------- Word & worship: Bible, hymnal, EGW ---------- */
-.word-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
-@media (min-width: 720px) { .word-grid { grid-template-columns: repeat(3, 1fr); } }
-.word-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.word-card .wc-top { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink); }
-.word-card .wc-top > span:last-child { display: flex; flex-direction: column; min-width: 0; }
-.word-card .wc-ico { width: 44px; height: 44px; flex: none; border-radius: 14px; display: grid; place-items: center; font-size: 1.35rem; background: var(--gold-soft); }
-.word-card:hover { border-color: var(--gold); }
-.wc-btn { display: block; width: 100%; text-align: center; text-decoration: none; }
+.word-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.word-tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 6px 10px; box-shadow: var(--shadow); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; min-width: 0; text-decoration: none; color: var(--ink); }
+.word-tile b { font-size: .88rem; line-height: 1.2; margin-top: 4px; }
+.word-tile .wt-sub { font-size: .72rem; color: var(--muted); line-height: 1.25; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.word-tile .wt-go { margin-top: 6px; background: var(--btn); color: #fff; border-radius: 999px; padding: 4px 12px; font-size: .75rem; font-weight: 700; }
+.word-tile .wc-ico { width: 44px; height: 44px; flex: none; border-radius: 14px; display: grid; place-items: center; font-size: 1.35rem; background: var(--gold-soft); }
+.word-tile:hover, .word-tile:focus-visible { border-color: var(--gold); }
+.word-tile:active { transform: scale(.97); }
+@media (min-width: 720px) {
+  .word-grid { gap: 12px; }
+  .word-tile { padding: 18px 12px 14px; gap: 4px; }
+  .word-tile .wc-ico { width: 56px; height: 56px; font-size: 1.7rem; }
+  .word-tile b { font-size: 1rem; }
+  .word-tile .wt-sub { font-size: .82rem; }
+  .word-tile .wt-go { font-size: .85rem; padding: 5px 16px; }
+}
 .lang-select { width: 100%; min-width: 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
 .verse-ref { color: var(--gold); text-decoration: none; }
 .verse-ref:hover { text-decoration: underline; }

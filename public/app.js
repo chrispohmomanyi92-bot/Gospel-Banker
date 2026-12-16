@@ -186,18 +186,9 @@ async function renderFeed(view, kind) {
     <section class="home-sec word">
       <div class="sec-head"><h2>Word & worship</h2></div>
       <div class="word-grid">
-        <div class="word-card bible">
-          <a class="wc-top" href="#/bible"><span class="wc-ico">📖</span><span><b>Holy Bible</b><span class="muted small">${last ? `Continue: ${esc(last.name)} ${last.chapter}` : 'King James Version'}</span></span></a>
-          <a class="btn wc-btn" href="#/bible">Read</a>
-        </div>
-        <div class="word-card hymnal">
-          <a class="wc-top" href="#/hymnal"><span class="wc-ico">🎵</span><span><b>SDA Hymnal</b><span class="muted small">Words & sheet music</span></span></a>
-          <a class="btn wc-btn" href="#/hymnal">Open</a>
-        </div>
-        <div class="word-card egw">
-          <a class="wc-top" href="#/library/egw"><span class="wc-ico">📜</span><span><b>EGW Writings</b><span class="muted small">Ellen G. White's books</span></span></a>
-          <a class="btn wc-btn" href="#/library/egw">Open</a>
-        </div>
+        <a class="word-tile bible" href="${last ? `#/bible/${last.book}/${last.chapter}` : '#/bible'}"><span class="wc-ico">📖</span><b>Holy Bible</b><span class="wt-sub">${last ? `${esc(last.name)} ${last.chapter}` : 'KJV'}</span><span class="wt-go">Read ›</span></a>
+        <a class="word-tile hymnal" href="#/hymnal"><span class="wc-ico">🎵</span><b>SDA Hymnal</b><span class="wt-sub">Words & music</span><span class="wt-go">Open ›</span></a>
+        <a class="word-tile egw" href="#/library/egw"><span class="wc-ico">📜</span><b>EGW Writings</b><span class="wt-sub">E. G. White</span><span class="wt-go">Open ›</span></a>
       </div>
     </section>
     <nav class="quick">${QUICK.map(([k, i, l]) => k.startsWith('#')
