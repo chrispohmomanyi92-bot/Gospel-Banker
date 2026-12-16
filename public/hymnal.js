@@ -75,7 +75,7 @@ async function renderList(view, langs, lang) {
       const sec = lang === 'en' && !t ? sectionOf(h.number) : '';
       const head = sec && sec !== lastSec ? `<div class="hymn-sec">${esc((lastSec = sec))}</div>` : '';
       return `${head}<a class="hymn-row" href="#/hymnal/${lang}/${h.number}"><span class="hn">${h.number}</span>
-        <span class="ht"><b>${esc(h.title)}</b>${h.english_number ? `<span class="muted small">English #${h.english_number} · ${esc(h.english_title || '')}</span>` : ''}</span>
+        <span class="ht"><b>${esc(h.title)}</b>${h.english_number ? `<span class="en-link small" role="link" tabindex="0" data-en="${h.english_number}" title="Open English hymn ${h.english_number}">🇬🇧 English #${h.english_number} · ${esc(h.english_title || '')}</span>` : ''}</span>
         <span class="hb">${h.has_words ? '<span title="Words">📝</span>' : ''}${h.has_score || (h.english_number && enHymn(h.english_number)?.s) ? '<span title="Sheet music">🎼</span>' : ''}</span></a>`;
     }).join('')}</div>`
       : lang === 'en' ? '<div class="empty">No hymn matches that.</div>'
@@ -85,6 +85,15 @@ async function renderList(view, langs, lang) {
           <a class="btn ghost" style="text-decoration:none" href="#/hymnal/en">Open the English hymnal</a></div>`;
   };
   draw();
+  // Tapping the English number/title on a row opens that English hymn, not this one.
+  const openEn = (e) => {
+    const el = e.target.closest('.en-link');
+    if (!el || (e.type === 'keydown' && e.key !== 'Enter')) return;
+    e.preventDefault(); e.stopPropagation();
+    location.hash = `#/hymnal/en/${el.dataset.en}`;
+  };
+  $('#hymnList').addEventListener('click', openEn);
+  $('#hymnList').addEventListener('keydown', openEn);
   $('#hymnSearch').oninput = (e) => draw(e.target.value);
   $('#hymnLang').onchange = (e) => { location.hash = `#/hymnal/${e.target.value}`; };
   const add = $('#addHymn');
