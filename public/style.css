@@ -540,6 +540,7 @@ main#view { padding-bottom: 72px; }
 .hymn-row .hn { flex: 0 0 44px; font-weight: 700; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 .hymn-row .ht { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .hymn-row .ht b { font-weight: 600; }
+.hymn-row .en-link { align-self: flex-start; color: var(--ink); opacity: .8; text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: 2px; padding: 2px 0; cursor: pointer; }
 .hymn-row .hb { flex: none; }
 .hymn-head { display: flex; gap: 14px; align-items: flex-start; margin: 10px 0 8px; }
 .hymn-head h2 { margin: 0 0 2px; }
