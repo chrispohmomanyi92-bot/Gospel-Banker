@@ -6,6 +6,7 @@ import { renderOrders } from './orders.js';
 import { renderJobs, decorateJobCards } from './jobs.js';
 import { renderBible, lastRead, parseRef } from './bible.js';
 import { renderHymnal } from './hymnal.js';
+import { openReport, setBlocked, confirmBlock, blockedListHtml, wireBlockedList, reportsAdminHtml, handleReportClick } from './safety.js';
 const $ = (sel, el = document) => el.querySelector(sel);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const initials = (name) => (name || '?').split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
@@ -26,7 +27,7 @@ const VERSES = [
   ['Come unto me, all ye that labour and are heavy laden, and I will give you rest.', 'Matthew 11:28'],
 ];
 
-export const state = { token: localStorage.getItem('gb_token'), user: null, sections: [], online: new Set(), convs: [], activeConv: null, aiModeration: false };
+export const state = { token: localStorage.getItem('gb_token'), user: null, sections: [], online: new Set(), convs: [], activeConv: null, aiModeration: false, blocked: new Set() };
 let socket = null;
 
 export function toast(msg, error = false) {
@@ -340,6 +341,10 @@ async function loadPosts(kind) {
         await api('/posts/' + id, { method: 'DELETE' }); card.remove();
       } else if (btn.dataset.act === 'message') {
         openDirect(Number(card.dataset.author));
+      } else if (btn.dataset.act === 'report') {
+        openReport('post', Number(id), { id: Number(card.dataset.author), name: card.dataset.name });
+      } else if (btn.dataset.act === 'report-comment') {
+        openReport('comment', Number(btn.dataset.id), { id: Number(btn.dataset.author), name: btn.dataset.name });
       }
     } catch (err) { toast(err.message, true); }
   };
@@ -348,12 +353,13 @@ async function loadPosts(kind) {
 function postHtml(p) {
   const mine = p.author_id === state.user.id;
   const staff = ['admin', 'moderator'].includes(state.user.role);
-  return `<article class="card post k-${p.kind}" data-post="${p.id}" data-kind="${p.kind}" data-author="${p.author_id}">
+  return `<article class="card post k-${p.kind}" data-post="${p.id}" data-kind="${p.kind}" data-author="${p.author_id}" data-name="${esc(p.author_name)}">
     <div class="post-head"><a class="avatar ${state.online.has(p.author_id) ? 'online' : ''}" href="#/profile/${p.author_id}" style="text-decoration:none">${esc(initials(p.author_name))}</a>
       <div style="flex:1;min-width:0"><a class="name" href="#/profile/${p.author_id}" style="color:inherit;text-decoration:none">${esc(p.author_name)}</a>
         <div class="muted small">${esc(p.author_headline || '')}${p.author_headline ? ' · ' : ''}${when(p.created_at)}</div></div>
       ${p.kind !== 'post' ? `<span class="tag">${KIND_LABEL[p.kind]}</span>` : ''}
-      ${mine || staff ? '<button class="iconbtn" data-act="delete" title="Delete">🗑️</button>' : ''}</div>
+      ${mine || staff ? '<button class="iconbtn" data-act="delete" title="Delete">🗑️</button>' : ''}
+      ${mine ? '' : '<button class="iconbtn report-ico" data-act="report" title="Report this post" aria-label="Report this post">⚑</button>'}</div>
     <div class="post-body">${linkify(p.body)}</div>
     <div class="post-actions">
       <button data-act="like" class="${p.liked ? 'on' : ''}">${p.liked ? '❤️' : '🤍'} ${p.likes || ''} ${p.kind === 'prayer' ? 'Praying' : 'Amen'}</button>
@@ -365,7 +371,8 @@ function postHtml(p) {
 
 async function loadComments(postId, box) {
   const comments = await api(`/posts/${postId}/comments`);
-  box.innerHTML = comments.map((c) => `<div class="comment"><b>${esc(c.author_name)}</b> ${linkify(c.body)}</div>`).join('') +
+  box.innerHTML = comments.map((c) => `<div class="comment"><b>${esc(c.author_name)}</b> ${linkify(c.body)}${c.author_id === state.user.id ? ''
+    : ` <button type="button" class="linkbtn report-link" data-act="report-comment" data-id="${c.id}" data-author="${c.author_id}" data-name="${esc(c.author_name)}" title="Report this comment">Report</button>`}</div>`).join('') +
     `<form class="row" style="margin-top:6px"><input type="text" name="body" placeholder="Write a kind comment…" required><button class="btn small">Send</button></form>`;
   $('form', box).onsubmit = async (e) => {
     e.preventDefault();
@@ -415,7 +422,7 @@ function drawConvList(activeId) {
 function bubbleHtml(m, isGroup) {
   const me = m.sender_id === state.user.id;
   const quote = m.reply_to ? `<button type="button" class="quote" data-jump="${m.reply_to}"><b>${esc(m.reply_name || 'Message')}</b><span>${esc(m.reply_body ?? 'Original message not loaded')}</span></button>` : '';
-  return `<div class="bubble ${me ? 'me' : ''} ${m.flagged ? 'flagged' : ''}" data-id="${m.id}" data-name="${esc(m.sender_name)}"><span class="swipe-ico" aria-hidden="true">↩</span>${isGroup && !me ? `<div class="who">${esc(m.sender_name)}</div>` : ''}${quote}<div class="text">${linkify(m.body)}</div><div class="time">${when(m.created_at)}${me ? ticksHtml(m.read) : ''}<button type="button" class="reply-btn" title="Reply">↩</button></div></div>`;
+  return `<div class="bubble ${me ? 'me' : ''} ${m.flagged ? 'flagged' : ''}" data-id="${m.id}" data-sender="${m.sender_id}" data-name="${esc(m.sender_name)}"><span class="swipe-ico" aria-hidden="true">↩</span>${isGroup && !me ? `<div class="who">${esc(m.sender_name)}</div>` : ''}${quote}<div class="text">${linkify(m.body)}</div><div class="time">${when(m.created_at)}${me ? ticksHtml(m.read) : ''}<button type="button" class="reply-btn" title="Reply">↩</button>${me ? '' : `<button type="button" class="reply-btn msg-report" title="Report this message" data-sender="${m.sender_id}">⚑</button>`}</div></div>`;
 }
 
 // ✓ sent, ✓✓ (blue) read by everyone else in the chat.
@@ -462,7 +469,19 @@ function enableSwipeReply(box, onReply) {
   };
   box.addEventListener('pointerup', end);
   box.addEventListener('pointercancel', end);
+  // Report a message: the ⚑ button on a computer, or press and hold on a phone.
+  const reportBubble = (b) => {
+    if (!b || b.classList.contains('me')) return;
+    openReport('message', Number(b.dataset.id), { id: Number(b.dataset.sender), name: b.dataset.name });
+  };
+  box.addEventListener('contextmenu', (e) => {
+    const b = e.target.closest('.bubble');
+    if (!b || b.classList.contains('me') || e.target.closest('a')) return;
+    e.preventDefault(); reportBubble(b);
+  });
   box.addEventListener('click', (e) => {
+    const mr = e.target.closest('.msg-report');
+    if (mr) return reportBubble(mr.closest('.bubble'));
     const rb = e.target.closest('.reply-btn');
     if (rb) return onReply(rb.closest('.bubble'));
     const q = e.target.closest('.quote');
@@ -484,12 +503,19 @@ async function openConversation(id) {
     : (state.online.has(c.members.find((m) => m.id !== state.user.id)?.id) ? 'online' : c.members.find((m) => m.id !== state.user.id)?.headline || '');
   pane.innerHTML = `<div class="chat-header"><a class="iconbtn" href="#/chats" style="text-decoration:none">←</a>${convAvatar(c)}
       <div style="min-width:0;flex:1"><b>${esc(c.title)}</b><div class="muted small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sub)}</div></div>
-      ${c.store_id ? `<a class="btn small ghost" href="#/stores/${c.store_id}" style="text-decoration:none;white-space:nowrap">🛍️ Store</a>` : ''}</div>
+      ${c.store_id ? `<a class="btn small ghost" href="#/stores/${c.store_id}" style="text-decoration:none;white-space:nowrap">🛍️ Store</a>` : ''}
+      ${c.is_group ? '' : `<button type="button" class="iconbtn" id="chatMenu" title="Report or block" aria-label="Report or block">⋯</button>`}</div>
     <div class="messages" id="msgs"></div><div class="typing" id="typing"></div>
     <div class="reply-bar" id="replyBar" hidden><div class="rb-text"><b id="replyName"></b><span id="replyText"></span></div><button type="button" class="iconbtn" id="replyCancel" title="Cancel reply">✕</button></div>
     <form class="composer" id="sendForm"><textarea name="body" rows="1" placeholder="Message" required></textarea><button class="btn" title="Send">➤</button></form>`;
+  const other = c.is_group ? null : c.members.find((m) => m.id !== state.user.id);
+  const cm = $('#chatMenu');
+  if (cm && other) cm.onclick = () => chatPersonMenu(other, () => openConversation(id));
   const msgs = await api(`/conversations/${id}/messages`);
   const box = $('#msgs');
+  if (other && state.blocked.has(other.id)) box.insertAdjacentHTML('beforebegin', `<div class="blocked-bar">You blocked ${esc(other.display_name)}. <button type="button" class="linkbtn" id="unblockHere">Unblock</button></div>`);
+  const ub = $('#unblockHere');
+  if (ub) ub.onclick = async () => { await setBlocked(other.id, false); openConversation(id); };
   box.innerHTML = msgs.map((m) => bubbleHtml(m, c.is_group)).join('');
   box.scrollTop = box.scrollHeight;
   c.unread = 0; updateUnread(); drawConvList(id);
@@ -527,6 +553,29 @@ async function openConversation(id) {
       if (r.error) { toast(r.error, true); ta.value = body; }
       else if (r.notice) toast(r.notice);
     });
+  };
+}
+
+// Report or block the other person in a one-to-one chat.
+function chatPersonMenu(u, after) {
+  const dlg = document.createElement('dialog');
+  const blocked = state.blocked.has(u.id);
+  dlg.innerHTML = `<form method="dialog"><h3>${esc(u.display_name)}</h3>
+    <div class="menu-list"><button class="btn ghost" value="profile">👤 View profile</button>
+    <button class="btn ghost" value="report">⚑ Report ${esc(u.display_name.split(' ')[0])}</button>
+    <button class="btn ghost ${blocked ? '' : 'danger-text'}" value="block">${blocked ? '✓ Unblock' : '🚫 Block'}</button>
+    <button class="btn ghost" value="cancel">Cancel</button></div></form>`;
+  document.body.appendChild(dlg); dlg.showModal();
+  dlg.onclose = async () => {
+    const v = dlg.returnValue; dlg.remove();
+    try {
+      if (v === 'profile') location.hash = '#/profile/' + u.id;
+      else if (v === 'report') openReport('user', u.id, { id: u.id, name: u.display_name });
+      else if (v === 'block') {
+        if (!blocked && !confirmBlock(u.id, u.display_name)) return;
+        await setBlocked(u.id, !blocked); after?.();
+      }
+    } catch (err) { toast(err.message, true); }
   };
 }
 
@@ -689,8 +738,17 @@ async function renderProfile(view, userId) {
       <h2>${esc(u.display_name)}</h2><div class="muted">@${esc(u.username)}${u.role !== 'member' ? ` · <span class="tag">${u.role}</span>` : ''}</div>
       ${u.headline ? `<p><b>${esc(u.headline)}</b></p>` : ''}${u.church ? `<p class="muted">⛪ ${esc(u.church)}</p>` : ''}
       ${u.bio ? `<p>${esc(u.bio)}</p>` : ''}<p class="muted small">${u.posts} posts</p>
-      <div class="row" style="justify-content:center"><button class="btn gold" id="msgBtn">✉️ Message</button><a class="btn ghost" href="#/videos/channel/${u.id}" style="text-decoration:none">🎬 Channel & stores</a></div></div></div>`;
-    $('#msgBtn').onclick = () => openDirect(u.id);
+      <div class="row" style="justify-content:center">${u.blocked ? '' : '<button class="btn gold" id="msgBtn">✉️ Message</button>'}<a class="btn ghost" href="#/videos/channel/${u.id}" style="text-decoration:none">🎬 Channel & stores</a></div>
+      <div class="row safety-actions" style="justify-content:center;margin-top:10px"><button type="button" class="btn small ghost" id="reportUser">⚑ Report</button>
+        <button type="button" class="btn small ghost ${u.blocked ? '' : 'danger-text'}" id="blockUser">${u.blocked ? '✓ Unblock' : '🚫 Block'}</button></div>
+      ${u.blocked ? '<p class="muted small">You blocked this person. You won\'t see their posts, comments, messages or uploads.</p>' : ''}</div></div>`;
+    const mb = $('#msgBtn');
+    if (mb) mb.onclick = () => openDirect(u.id);
+    $('#reportUser').onclick = () => openReport('user', u.id, { id: u.id, name: u.display_name });
+    $('#blockUser').onclick = async () => {
+      if (!u.blocked && !confirmBlock(u.id, u.display_name)) return;
+      try { await setBlocked(u.id, !u.blocked); renderProfile(view, userId); } catch (err) { toast(err.message, true); }
+    };
     return;
   }
   const u = state.user;
@@ -702,10 +760,13 @@ async function renderProfile(view, userId) {
     <label class="field"><span>About you</span><textarea name="bio">${esc(u.bio)}</textarea></label>
     <div class="profile-actions"><button class="btn">Save</button><a class="btn ghost" href="#/videos/channel/${u.id}">🎬 My channel</a><a class="btn ghost" href="#/stores/mine">🛍️ My stores</a><a class="btn ghost" href="#/jobs/cv">📄 My CV & job applications</a></div>
     <button type="button" class="btn ghost signout" id="logoutBtn">↪ Sign out</button></form>
+    <div id="blockedSlot"></div>
     <div class="card small muted account-links"><a href="/privacy" target="_blank" rel="noopener">Privacy policy</a> · <button type="button" class="linkbtn danger-text" id="deleteAccountBtn">Delete my account</button></div>
     <div class="card small muted">🛡️ To keep this a safe place, messages, posts and comments are checked for abusive language${state.aiModeration ? ' by an AI filter' : ''}. Mild words are hidden; threats and harassment are blocked, and repeat offenders are muted.</div></div>`;
   $('#logoutBtn').onclick = logout;
   $('#deleteAccountBtn').onclick = openDeleteAccount;
+  const fillBlocked = async () => { const slot = $('#blockedSlot'); if (slot) slot.innerHTML = await blockedListHtml(); };
+  fillBlocked(); wireBlockedList($('#blockedSlot'), fillBlocked);
   $('#profileForm').onsubmit = async (e) => {
     e.preventDefault();
     try { const r = await api('/me', { method: 'PATCH', body: Object.fromEntries(new FormData(e.target)) }); state.user = r.user; toast('Profile saved'); }
@@ -733,8 +794,8 @@ function openDeleteAccount() {
 async function renderAdmin(view) {
   const [pending, log] = await Promise.all([api('/admin/pending'), api('/admin/moderation-log')]);
   if (!state.sections.length) state.sections = await api('/sections');
-  const [videosBlock, storesBlock] = await Promise.all([pendingVideosHtml(), pendingStoresHtml()]);
-  view.innerHTML = `<div class="page"><h2>Moderation</h2>${videosBlock}${storesBlock}
+  const [reportsBlock, videosBlock, storesBlock] = await Promise.all([reportsAdminHtml(), pendingVideosHtml(), pendingStoresHtml()]);
+  view.innerHTML = `<div class="page"><h2>Moderation</h2>${reportsBlock}${videosBlock}${storesBlock}
     <h3 style="margin-top:24px">Library suggestions waiting for review (${pending.length})</h3>
     ${pending.length ? pending.map((it) => `<div data-id="${it.id}">${itemHtml(it)}<div class="row" style="margin:-6px 0 14px"><span class="muted small" style="flex:1">Suggested by ${esc(it.submitted_by_name || 'unknown')}</span>
       <button class="btn small danger" data-s="rejected">Reject</button><button class="btn small" data-s="approved">Approve</button></div></div>`).join('') : '<div class="empty">All caught up.</div>'}
@@ -744,6 +805,7 @@ async function renderAdmin(view) {
       ${log.map((l) => `<tr style="border-top:1px solid var(--line)"><td style="padding:8px;white-space:nowrap">${when(l.created_at)}</td><td>${esc(l.display_name)} <span class="muted">(${l.strikes} strikes)</span></td><td>${l.context}</td><td>${l.verdict}</td><td>${esc(l.original)}</td></tr>`).join('')}
     </table></div>` : '<div class="empty">No filtered messages.</div>'}</div>`;
   view.onclick = async (e) => {
+    if (await handleReportClick(e)) return;
     const dt = e.target.closest('button[data-dt]');
     if (dt) {
       if (!confirm('Remove this new topic? Uploads keep their other topics.')) return;
@@ -787,6 +849,7 @@ function connectSocket() {
     if (!document.hidden && state.activeConv && last && location.hash.startsWith('#/chats/')) socket.emit('message:read', { conversationId: state.activeConv.id, messageId: Number(last.dataset.id) });
   });
   socket.on('message:new', (m) => {
+    if (state.blocked.has(m.sender_id)) return; // someone you blocked, in a group chat
     const c = state.convs.find((x) => x.id === m.conversation_id);
     if (c) { c.last_body = m.body; c.last_at = m.created_at; }
     if (state.activeConv?.id === m.conversation_id && $('#msgs')) {
@@ -820,7 +883,7 @@ async function boot() {
   if (!state.token) return renderAuth();
   try {
     const me = await api('/me');
-    state.user = me.user; state.aiModeration = me.aiModeration;
+    state.user = me.user; state.aiModeration = me.aiModeration; state.blocked = new Set(me.blocked || []);
     localStorage.setItem('gb_user', JSON.stringify(me.user));
   } catch (err) {
     // No internet: open the app with the saved account so downloads can be watched.

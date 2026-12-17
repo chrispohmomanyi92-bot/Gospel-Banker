@@ -703,3 +703,14 @@ main:has(.bible-reader.split) { padding-bottom: 0 !important; overflow: hidden; 
 .audio-shelf .acard { width: 200px; margin: 0; text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: 4px; }
 .acard-icon { font-size: 1.5rem; }
 .acard-site { margin-top: auto; padding-top: 6px; color: var(--gold, #b8860b); font-weight: 600; }
+
+/* Report and block */
+.report-ico { color: var(--muted); font-size: 1rem; }
+.report-link { color: var(--muted) !important; text-decoration: underline; font-size: .78rem; margin-left: 4px; }
+.report-form .reasons { display: grid; gap: 6px; margin: 10px 0; }
+.report-form .reason, dialog .reason { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.report-form .reason input { margin: 0; }
+.menu-list { display: grid; gap: 8px; min-width: 240px; }
+.menu-list .btn { width: 100%; justify-content: flex-start; text-align: left; }
+.blocked-bar { padding: 8px 14px; background: var(--gold-soft); font-size: .88rem; text-align: center; }
+.report-card .report-excerpt { margin: 8px 0; padding: 8px 10px; background: var(--surface-2); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
