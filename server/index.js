@@ -14,6 +14,7 @@ import { registerDonateRoutes } from './donate.js';
 import { registerJobRoutes } from './jobs.js';
 import { registerHymnRoutes } from './hymns.js';
 import { registerBibleNoteRoutes } from './bible-notes.js';
+import { registerPasswordResetRoutes, EMAIL_RE } from './password-reset.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || randomBytes(32).toString('hex');
 if (!process.env.JWT_SECRET) console.warn('JWT_SECRET not set: using a random secret, logins reset on restart.');
@@ -21,8 +22,15 @@ const STRIKES_BEFORE_MUTE = 3;
 const MUTE_MINUTES = 60;
 
 seedIfEmpty();
+// Email for password reset (optional; never shown to other members), and when the
+// password last changed (older sign-ins stop working after a reset).
+addColumn('users', 'email', "TEXT NOT NULL DEFAULT ''");
+addColumn('users', 'pw_changed_at', 'INTEGER NOT NULL DEFAULT 0');
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email != ''");
 
 const app = express();
+// Caddy on the same server passes on the visitor's real address.
+app.set('trust proxy', 'loopback');
 app.use(express.json({ limit: '200kb' }));
 // Digital Asset Links: proves to Android that the Google Play app belongs to this site.
 app.use('/.well-known', express.static(fileURLToPath(new URL('../public/.well-known', import.meta.url))));
@@ -32,6 +40,8 @@ app.use(express.static(fileURLToPath(new URL('../public', import.meta.url))));
 // ---------- helpers ----------
 const q = (sql) => db.prepare(sql);
 const publicUser = (u) => u && ({ id: u.id, username: u.username, display_name: u.display_name, role: u.role, headline: u.headline, church: u.church, bio: u.bio });
+// Your own account: also shows your email, which other members never see.
+const selfUser = (u) => u && ({ ...publicUser(u), email: u.email || '' });
 const sign = (u) => jwt.sign({ uid: u.id }, JWT_SECRET, { expiresIn: '30d' });
 const userById = (id) => q('SELECT * FROM users WHERE id = ?').get(id);
 const isStaff = (u) => u.role === 'admin' || u.role === 'moderator';
@@ -39,9 +49,9 @@ const isStaff = (u) => u.role === 'admin' || u.role === 'moderator';
 function auth(req, res, next) {
   const token = (req.headers.authorization || '').replace(/^Bearer /, '');
   try {
-    const { uid } = jwt.verify(token, JWT_SECRET);
+    const { uid, iat } = jwt.verify(token, JWT_SECRET);
     req.user = userById(uid);
-    if (!req.user) throw new Error('no user');
+    if (!req.user || iat < (req.user.pw_changed_at || 0)) throw new Error('no user');
     next();
   } catch {
     res.status(401).json({ error: 'Please sign in.' });
@@ -77,34 +87,45 @@ const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
 // ---------- auth & profiles ----------
 app.post('/api/auth/register', wrap(async (req, res) => {
   const { username, password, display_name, church = '', headline = '' } = req.body || {};
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (email && !EMAIL_RE.test(email)) return res.status(400).json({ error: 'That email address does not look right.' });
   if (!/^[a-zA-Z0-9_.]{3,24}$/.test(username || '')) return res.status(400).json({ error: 'Username: 3-24 letters, numbers, _ or .' });
   if ((password || '').length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
   if (!display_name?.trim()) return res.status(400).json({ error: 'Please enter your name.' });
   const nameCheck = await moderate(`${username} ${display_name} ${headline}`);
   if (nameCheck.flagged) return res.status(400).json({ error: 'Please choose a respectful name.' });
   if (q('SELECT 1 FROM users WHERE username = ?').get(username)) return res.status(409).json({ error: 'That username is taken.' });
-  const id = q('INSERT INTO users (username, display_name, password_hash, church, headline) VALUES (?, ?, ?, ?, ?)')
-    .run(username, display_name.trim(), bcrypt.hashSync(password, 10), church.trim(), headline.trim()).lastInsertRowid;
+  if (email && q('SELECT 1 FROM users WHERE email = ?').get(email)) return res.status(409).json({ error: 'That email address is already used by another account.' });
+  const id = q('INSERT INTO users (username, display_name, password_hash, church, headline, email) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(username, display_name.trim(), bcrypt.hashSync(password, 10), church.trim(), headline.trim(), email).lastInsertRowid;
   const user = userById(id);
-  res.json({ token: sign(user), user: publicUser(user) });
+  res.json({ token: sign(user), user: selfUser(user) });
 }));
 
 app.post('/api/auth/login', wrap(async (req, res) => {
   const { username, password } = req.body || {};
-  const user = q('SELECT * FROM users WHERE username = ?').get(username || '');
+  const login = String(username || '').trim();
+  // Sign in with your username or your email address.
+  const user = q('SELECT * FROM users WHERE username = ?').get(login) || (login.includes('@') ? q('SELECT * FROM users WHERE email = ?').get(login.toLowerCase()) : null);
   if (!user || !bcrypt.compareSync(password || '', user.password_hash)) return res.status(401).json({ error: 'Wrong username or password.' });
-  res.json({ token: sign(user), user: publicUser(user) });
+  res.json({ token: sign(user), user: selfUser(user) });
 }));
 
-app.get('/api/me', auth, (req, res) => res.json({ user: publicUser(req.user), aiModeration: aiEnabled() }));
+app.get('/api/me', auth, (req, res) => res.json({ user: selfUser(req.user), aiModeration: aiEnabled() }));
 
 app.patch('/api/me', auth, wrap(async (req, res) => {
   const { display_name, headline, church, bio } = req.body || {};
   const check = await moderate([display_name, headline, church, bio].filter(Boolean).join(' '));
   if (check.flagged) return res.status(400).json({ error: 'Please keep your profile respectful.' });
-  q('UPDATE users SET display_name = COALESCE(?, display_name), headline = COALESCE(?, headline), church = COALESCE(?, church), bio = COALESCE(?, bio) WHERE id = ?')
-    .run(display_name ?? null, headline ?? null, church ?? null, bio ?? null, req.user.id);
-  res.json({ user: publicUser(userById(req.user.id)) });
+  let email = null;
+  if (req.body?.email !== undefined) {
+    email = String(req.body.email || '').trim().toLowerCase();
+    if (email && !EMAIL_RE.test(email)) return res.status(400).json({ error: 'That email address does not look right.' });
+    if (email && q('SELECT 1 FROM users WHERE email = ? AND id != ?').get(email, req.user.id)) return res.status(409).json({ error: 'That email address is already used by another account.' });
+  }
+  q('UPDATE users SET display_name = COALESCE(?, display_name), headline = COALESCE(?, headline), church = COALESCE(?, church), bio = COALESCE(?, bio), email = COALESCE(?, email) WHERE id = ?')
+    .run(display_name ?? null, headline ?? null, church ?? null, bio ?? null, email, req.user.id);
+  res.json({ user: selfUser(userById(req.user.id)) });
 }));
 
 // Delete your own account and what you posted (Google Play requires this in-app).
@@ -378,6 +399,7 @@ registerDonateRoutes(app, { auth });
 registerJobRoutes(app, { auth, isStaff, screen, directMessage });
 registerHymnRoutes(app, { auth, staffOnly });
 registerBibleNoteRoutes(app, { auth, isStaff });
+registerPasswordResetRoutes(app, { wrap, sign, selfUser });
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.get(/^\/(?!api|socket\.io|media).*/, (req, res) => res.sendFile(fileURLToPath(new URL('../public/index.html', import.meta.url))));
@@ -391,9 +413,9 @@ const io = new Server(server);
 
 io.use((socket, next) => {
   try {
-    const { uid } = jwt.verify(socket.handshake.auth?.token, JWT_SECRET);
+    const { uid, iat } = jwt.verify(socket.handshake.auth?.token, JWT_SECRET);
     socket.user = userById(uid);
-    return socket.user ? next() : next(new Error('unauthorised'));
+    return socket.user && iat >= (socket.user.pw_changed_at || 0) ? next() : next(new Error('unauthorised'));
   } catch {
     next(new Error('unauthorised'));
   }

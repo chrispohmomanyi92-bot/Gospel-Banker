@@ -703,3 +703,6 @@ main:has(.bible-reader.split) { padding-bottom: 0 !important; overflow: hidden; 
 .audio-shelf .acard { width: 200px; margin: 0; text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: 4px; }
 .acard-icon { font-size: 1.5rem; }
 .acard-site { margin-top: auto; padding-top: 6px; color: var(--gold, #b8860b); font-weight: 600; }
+.auth .forgot { text-align: right; margin: -6px 0 12px; }
+.auth .forgot button { background: none; border: 0; color: var(--gold); cursor: pointer; font-size: .85rem; padding: 0; }
+.auth h3 { margin: 4px 0 8px; }
