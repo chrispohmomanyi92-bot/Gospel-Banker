@@ -1,4 +1,4 @@
-# Installs every new version on the Oracle server as soon as it reaches main.
+# Installs every new version on the free Oracle server (92.4.146.74, gospelbanker.org) as soon as it reaches main.
 # Needs one repository secret: SERVER_SSH_KEY (the server's private key, the
 # whole text of the .key file). Without it this workflow does nothing.
 name: Deploy to server
@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 15
     env:
       SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
-      SERVER: ${{ vars.SERVER_HOST || '84.12.94.26' }}
+      SERVER: ${{ vars.SERVER_HOST || '92.4.146.74' }}
     steps:
       - name: Skip when the server key is not set up
         if: env.SSH_KEY == ''
