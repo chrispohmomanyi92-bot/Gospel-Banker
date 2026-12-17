@@ -108,3 +108,71 @@ test('deleting an account also clears its blocks and reports', async () => {
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM user_blocks WHERE blocker_id = ?').get(uid).n, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM reports WHERE reporter_id = ?').get(uid).n, 0);
 });
+
+test('content hides itself after 3 reports (or one from a moderator) until a moderator decides', async () => {
+  const daniel = await login('daniel'), grace = await login('grace'), admin = await login('admin', 'changeme123');
+  const reg = async (u) => (await call('/auth/register', { method: 'POST', body: { username: u, password: 'password123', display_name: 'Member ' + u } })).data.token;
+  const [r1, r2, r3] = [await reg('rep1'), await reg('rep2'), await reg('rep3')];
+  const post = (await call('/posts', { token: daniel, method: 'POST', body: { body: 'Questionable post' } })).data.post;
+  const seen = async (t) => (await call('/posts', { token: t })).data.some((p) => p.id === post.id);
+
+  let r = await call('/reports', { token: r1, method: 'POST', body: { kind: 'post', id: post.id, reason: 'other' } });
+  assert.equal(r.data.hidden, false);
+  await call('/reports', { token: r1, method: 'POST', body: { kind: 'post', id: post.id, reason: 'other' } }); // same person twice counts once
+  await call('/reports', { token: r2, method: 'POST', body: { kind: 'post', id: post.id, reason: 'other' } });
+  assert.equal(await seen(grace), true, 'still visible after 2 people');
+  r = await call('/reports', { token: r3, method: 'POST', body: { kind: 'post', id: post.id, reason: 'other' } });
+  assert.equal(r.data.hidden, true);
+  assert.equal(await seen(grace), false, 'hidden from members');
+  assert.equal(await seen(daniel), true, 'author still sees it');
+  assert.equal(await seen(admin), true, 'moderators still see it');
+  const rep = (await call('/admin/reports', { token: admin })).data.find((x) => x.target_id === post.id && x.kind === 'post');
+  assert.equal(rep.hidden, true);
+  await call(`/admin/reports/${rep.id}`, { token: admin, method: 'POST', body: { action: 'dismiss' } });
+  assert.equal(await seen(grace), true, 'dismissed: shown again');
+
+  // A moderator's report hides a comment at once.
+  const c = (await call(`/posts/${post.id}/comments`, { token: daniel, method: 'POST', body: { body: 'odd comment' } })).data.comment;
+  r = await call('/reports', { token: admin, method: 'POST', body: { kind: 'comment', id: c.id, reason: 'spam' } });
+  assert.equal(r.data.hidden, true);
+  assert.equal((await call(`/posts/${post.id}/comments`, { token: grace })).data.length, 0);
+  assert.equal((await call(`/posts/${post.id}/comments`, { token: daniel })).data[0].hidden, 1);
+});
+
+test('repeat offenders get strikes and are suspended; moderators can suspend and lift', async () => {
+  const grace = await login('grace'), daniel = await login('daniel'), admin = await login('admin', 'changeme123');
+  const d = idOf('daniel');
+  db.prepare('UPDATE users SET content_strikes = 0, suspended_until = NULL WHERE id = ?').run(d);
+  for (let i = 1; i <= 3; i++) {
+    const post = (await call('/posts', { token: daniel, method: 'POST', body: { body: `Junk advert number ${i}` } })).data.post;
+    await call('/reports', { token: grace, method: 'POST', body: { kind: 'post', id: post.id, reason: 'spam' } });
+    const rep = (await call('/admin/reports', { token: admin })).data.find((r) => r.kind === 'post' && r.target_id === post.id);
+    const r = await call(`/admin/reports/${rep.id}`, { token: admin, method: 'POST', body: { action: 'remove' } });
+    assert.equal(r.data.suspended_days, i === 3 ? 7 : 0);
+  }
+  const me = (await call('/me', { token: daniel })).data;
+  assert.ok(me.suspended_until, 'suspended after 3 removed posts');
+  let r = await call('/posts', { token: daniel, method: 'POST', body: { body: 'Hello again' } });
+  assert.equal(r.status, 403);
+  assert.equal(r.data.suspended, true);
+  assert.equal((await call('/posts', { token: daniel })).status, 200, 'can still read');
+  assert.equal((await call('/reports', { token: daniel, method: 'POST', body: { kind: 'user', id: idOf('grace'), reason: 'other' } })).status, 200, 'can still report');
+
+  const off = (await call('/admin/offenders', { token: admin })).data.find((u) => u.id === d);
+  assert.ok(off.removed >= 3);
+  assert.ok(off.suspended_until);
+  assert.equal((await call('/admin/offenders', { token: grace })).status, 403);
+
+  r = await call(`/admin/users/${d}/suspend`, { token: admin, method: 'POST', body: { days: 0 } });
+  assert.equal(r.data.suspended_until, null);
+  assert.equal((await call('/posts', { token: daniel, method: 'POST', body: { body: 'Thank you' } })).status, 200);
+
+  // Suspending straight from a report about the person.
+  await call('/reports', { token: grace, method: 'POST', body: { kind: 'user', id: d, reason: 'abuse' } });
+  const rep = (await call('/admin/reports', { token: admin })).data.find((x) => x.kind === 'user' && x.target_id === d);
+  r = await call(`/admin/reports/${rep.id}`, { token: admin, method: 'POST', body: { action: 'suspend', days: 30 } });
+  assert.equal(r.data.suspended_days, 30);
+  assert.equal((await call('/posts', { token: daniel, method: 'POST', body: { body: 'x' } })).status, 403);
+  assert.equal((await call(`/admin/users/${idOf('admin')}/suspend`, { token: admin, method: 'POST', body: { days: 7 } })).status, 400);
+  await call(`/admin/users/${d}/suspend`, { token: admin, method: 'POST', body: { days: 0 } });
+});

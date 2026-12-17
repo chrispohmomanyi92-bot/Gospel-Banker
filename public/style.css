@@ -714,3 +714,9 @@ main:has(.bible-reader.split) { padding-bottom: 0 !important; overflow: hidden; 
 .menu-list .btn { width: 100%; justify-content: flex-start; text-align: left; }
 .blocked-bar { padding: 8px 14px; background: var(--gold-soft); font-size: .88rem; text-align: center; }
 .report-card .report-excerpt { margin: 8px 0; padding: 8px 10px; background: var(--surface-2); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hidden-tag { background: var(--danger) !important; color: #fff !important; }
+.comment.is-hidden, .post.is-hidden { opacity: .75; }
+
+.suspended-bar { background: #fde2e1; color: #7a1d1a; }
+table.offenders { width: 100%; border-collapse: collapse; font-size: .88rem; }
+table.offenders th, table.offenders td { padding: 8px; text-align: left; border-top: 1px solid var(--line); }

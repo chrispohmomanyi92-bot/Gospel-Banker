@@ -13,7 +13,7 @@ import { registerOrderRoutes } from './orders.js';
 import { registerDonateRoutes } from './donate.js';
 import { registerJobRoutes } from './jobs.js';
 import { registerHymnRoutes } from './hymns.js';
-import { registerSafetyRoutes, NOT_BLOCKED, blockedIds, blockedBetween } from './safety.js';
+import { registerSafetyRoutes, NOT_BLOCKED, blockedIds, blockedBetween, suspendedUntil } from './safety.js';
 import { registerBibleNoteRoutes } from './bible-notes.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || randomBytes(32).toString('hex');
@@ -43,11 +43,18 @@ function auth(req, res, next) {
     const { uid } = jwt.verify(token, JWT_SECRET);
     req.user = userById(uid);
     if (!req.user) throw new Error('no user');
-    next();
   } catch {
-    res.status(401).json({ error: 'Please sign in.' });
+    return res.status(401).json({ error: 'Please sign in.' });
   }
+  // Suspended members can read, report, block and delete their account, but not post, chat or upload.
+  const until = suspendedUntil(req.user);
+  if (until && req.method !== 'GET' && !SUSPENDED_MAY.test(req.originalUrl.split('?')[0] + ' ' + req.method)) {
+    return res.status(403).json({ error: suspendedMessage(until), suspended: true });
+  }
+  next();
 }
+const SUSPENDED_MAY = /^\/api\/(reports|blocks\/\d+|me) (POST|DELETE)$|^\/api\/auth\//;
+const suspendedMessage = (until) => `Your account is suspended until ${until} UTC because moderators removed content you posted. You can still read, but not post, chat or upload.`;
 const staffOnly = (req, res, next) => (isStaff(req.user) ? next() : res.status(403).json({ error: 'Moderators only.' }));
 
 // Runs the filter, records strikes, and mutes repeat offenders.
@@ -97,7 +104,7 @@ app.post('/api/auth/login', wrap(async (req, res) => {
   res.json({ token: sign(user), user: publicUser(user) });
 }));
 
-app.get('/api/me', auth, (req, res) => res.json({ user: publicUser(req.user), aiModeration: aiEnabled(), blocked: blockedIds(req.user.id) }));
+app.get('/api/me', auth, (req, res) => res.json({ user: publicUser(req.user), aiModeration: aiEnabled(), blocked: blockedIds(req.user.id), suspended_until: suspendedUntil(req.user) }));
 
 app.patch('/api/me', auth, wrap(async (req, res) => {
   const { display_name, headline, church, bio } = req.body || {};
@@ -224,6 +231,8 @@ function markRead(cid, uid, messageId) {
 addColumn('messages', 'reply_to', 'INTEGER');
 
 async function sendMessage(user, cid, body, replyTo) {
+  const until = suspendedUntil(userById(user.id));
+  if (until) return { error: suspendedMessage(until), blocked: true };
   if (!memberOf(cid, user.id)) return { error: 'Not in this chat.' };
   const conv = q('SELECT is_group FROM conversations WHERE id = ?').get(cid);
   const other = conv && !conv.is_group && q('SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?').get(cid, user.id);
@@ -276,8 +285,8 @@ app.get('/api/posts', auth, (req, res) => {
       (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id AND l.user_id = ?) AS liked,
       (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comment_count
     FROM posts p JOIN users u ON u.id = p.author_id
-    WHERE ${NOT_BLOCKED('p.author_id')} ${kind ? 'AND p.kind = ?' : ''}
-    ORDER BY p.id DESC LIMIT 100`).all(...(kind ? [req.user.id, req.user.id, kind] : [req.user.id, req.user.id]));
+    WHERE ${NOT_BLOCKED('p.author_id')} AND (p.hidden = 0 OR p.author_id = ? OR ? = 1) ${kind ? 'AND p.kind = ?' : ''}
+    ORDER BY p.id DESC LIMIT 100`).all(req.user.id, req.user.id, req.user.id, isStaff(req.user) ? 1 : 0, ...(kind ? [kind] : []));
   res.json(rows);
 });
 
@@ -309,7 +318,8 @@ app.post('/api/posts/:id/like', auth, (req, res) => {
 
 app.get('/api/posts/:id/comments', auth, (req, res) => {
   res.json(q(`SELECT c.*, u.display_name AS author_name FROM comments c JOIN users u ON u.id = c.author_id
-    WHERE post_id = ? AND ${NOT_BLOCKED('c.author_id')} ORDER BY c.id`).all(req.params.id, req.user.id));
+    WHERE post_id = ? AND ${NOT_BLOCKED('c.author_id')} AND (c.hidden = 0 OR c.author_id = ? OR ? = 1) ORDER BY c.id`)
+    .all(req.params.id, req.user.id, req.user.id, isStaff(req.user) ? 1 : 0));
 });
 
 app.post('/api/posts/:id/comments', auth, wrap(async (req, res) => {
@@ -378,7 +388,7 @@ app.post('/api/admin/users/:id/role', auth, (req, res) => {
 });
 
 registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, publicUser, userById });
-registerSafetyRoutes(app, { auth, staffOnly, publicUser, isMember: memberOf });
+registerSafetyRoutes(app, { auth, staffOnly, publicUser, isMember: memberOf, isStaff });
 registerStoreRoutes(app, { auth, staffOnly, screen, isStaff });
 registerOrderRoutes(app, { auth, isStaff, screen, directMessage });
 registerDonateRoutes(app, { auth });

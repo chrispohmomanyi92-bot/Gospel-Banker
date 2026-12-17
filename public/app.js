@@ -358,6 +358,7 @@ function postHtml(p) {
       <div style="flex:1;min-width:0"><a class="name" href="#/profile/${p.author_id}" style="color:inherit;text-decoration:none">${esc(p.author_name)}</a>
         <div class="muted small">${esc(p.author_headline || '')}${p.author_headline ? ' · ' : ''}${when(p.created_at)}</div></div>
       ${p.kind !== 'post' ? `<span class="tag">${KIND_LABEL[p.kind]}</span>` : ''}
+      ${p.hidden ? '<span class="tag hidden-tag" title="Reported. Only you and moderators can see it until a moderator checks it.">Hidden</span>' : ''}
       ${mine || staff ? '<button class="iconbtn" data-act="delete" title="Delete">🗑️</button>' : ''}
       ${mine ? '' : '<button class="iconbtn report-ico" data-act="report" title="Report this post" aria-label="Report this post">⚑</button>'}</div>
     <div class="post-body">${linkify(p.body)}</div>
@@ -371,7 +372,7 @@ function postHtml(p) {
 
 async function loadComments(postId, box) {
   const comments = await api(`/posts/${postId}/comments`);
-  box.innerHTML = comments.map((c) => `<div class="comment"><b>${esc(c.author_name)}</b> ${linkify(c.body)}${c.author_id === state.user.id ? ''
+  box.innerHTML = comments.map((c) => `<div class="comment ${c.hidden ? 'is-hidden' : ''}"><b>${esc(c.author_name)}</b>${c.hidden ? ' <span class="tag hidden-tag">Hidden</span>' : ''} ${linkify(c.body)}${c.author_id === state.user.id ? ''
     : ` <button type="button" class="linkbtn report-link" data-act="report-comment" data-id="${c.id}" data-author="${c.author_id}" data-name="${esc(c.author_name)}" title="Report this comment">Report</button>`}</div>`).join('') +
     `<form class="row" style="margin-top:6px"><input type="text" name="body" placeholder="Write a kind comment…" required><button class="btn small">Send</button></form>`;
   $('form', box).onsubmit = async (e) => {
@@ -883,7 +884,7 @@ async function boot() {
   if (!state.token) return renderAuth();
   try {
     const me = await api('/me');
-    state.user = me.user; state.aiModeration = me.aiModeration; state.blocked = new Set(me.blocked || []);
+    state.user = me.user; state.aiModeration = me.aiModeration; state.blocked = new Set(me.blocked || []); state.suspendedUntil = me.suspended_until || null;
     localStorage.setItem('gb_user', JSON.stringify(me.user));
   } catch (err) {
     // No internet: open the app with the saved account so downloads can be watched.
@@ -892,6 +893,7 @@ async function boot() {
     state.user = saved;
   }
   renderShell();
+  if (state.suspendedUntil) document.body.insertAdjacentHTML('afterbegin', `<div class="blocked-bar suspended-bar">Your account is suspended until ${esc(state.suspendedUntil.slice(0, 16))} UTC because moderators removed content you posted. You can still read and watch, but not post, chat or upload.</div>`);
   mountDonateButton();
   connectSocket();
   loadConvs().catch(() => {});

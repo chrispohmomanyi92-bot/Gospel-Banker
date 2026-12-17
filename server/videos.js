@@ -492,7 +492,8 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
 
   app.get('/api/videos/:id/comments', auth, (req, res) => {
     res.json(q(`SELECT c.*, u.display_name AS author_name FROM video_comments c JOIN users u ON u.id = c.author_id
-      WHERE video_id = ? AND c.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?) ORDER BY c.id DESC`).all(req.params.id, req.user.id));
+      WHERE video_id = ? AND c.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
+        AND (c.hidden = 0 OR c.author_id = ? OR ? = 1) ORDER BY c.id DESC`).all(req.params.id, req.user.id, req.user.id, isStaff(req.user) ? 1 : 0));
   });
 
   app.post('/api/videos/:id/comments', auth, async (req, res) => {
