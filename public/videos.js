@@ -33,6 +33,72 @@ export const ago = (iso) => {
 const fileExt = (v) => ((v.original_name || v.file || '').match(/\.([a-z0-9]{1,5})$/i)?.[1] || 'file').toUpperCase();
 const speakerHref = (name) => '#/videos/preacher/' + encodeURIComponent(name);
 
+// ---- Resume playback: remember where each video/audio stopped, on this device ----
+const RESUME_KEY = 'gb_resume';
+const RESUME_MAX = 200;
+const readResume = () => { try { return JSON.parse(localStorage.getItem(RESUME_KEY)) || {}; } catch { return {}; } };
+const writeResume = (all) => {
+  const ids = Object.keys(all);
+  if (ids.length > RESUME_MAX) ids.sort((a, b) => all[a].at - all[b].at).slice(0, ids.length - RESUME_MAX).forEach((k) => delete all[k]);
+  try { localStorage.setItem(RESUME_KEY, JSON.stringify(all)); } catch {}
+};
+export const resumePoint = (id) => readResume()[id] || null;
+const watchedFraction = (id) => { const r = resumePoint(id); return r && r.d ? Math.min(1, r.t / r.d) : 0; };
+
+// Saves the position while playing and when the app is left, and jumps back to it
+// when the same video is opened again (or the page reloads after being away).
+export function rememberPlayback(el, id) {
+  if (!el || !id) return () => {};
+  const save = () => {
+    if (!el.duration && !el.currentTime) return;
+    const t = el.currentTime || 0, d = el.duration || 0;
+    const all = readResume();
+    // Nearly finished (or barely started): start from the top next time.
+    if (t < 5 || (d && d - t < 10)) delete all[id];
+    else all[id] = { t: Math.floor(t), d: Math.floor(d), at: Date.now() };
+    writeResume(all);
+  };
+  let last = 0, wasPlaying = false, restored = false;
+  const restore = () => {
+    if (el.currentTime > 1) return;
+    const r = resumePoint(id);
+    if (!r || (el.duration && r.t >= el.duration - 10)) return;
+    el.currentTime = r.t;
+    if (!restored) { restored = true; resumeNotice(el, r.t); }
+  };
+  if (el.readyState >= 1) restore();
+  el.addEventListener('loadedmetadata', restore);
+  el.addEventListener('timeupdate', () => { if (Date.now() - last > 3000) { last = Date.now(); save(); } });
+  el.addEventListener('pause', save);
+  el.addEventListener('seeked', save);
+  el.addEventListener('ended', () => { const all = readResume(); delete all[id]; writeResume(all); });
+  const onHide = () => {
+    if (!el.isConnected) return cleanup();
+    if (document.hidden) { wasPlaying = !el.paused; save(); }
+    // Back in the app: carry on playing if it was playing when they left.
+    else if (wasPlaying && el.paused) el.play().catch(() => {});
+  };
+  const onLeave = () => save();
+  document.addEventListener('visibilitychange', onHide);
+  window.addEventListener('pagehide', onLeave);
+  // Leaving the page inside the app: save, and stop listening once the player is gone.
+  const onNav = () => { save(); setTimeout(() => { if (!el.isConnected) cleanup(); }, 2000); };
+  window.addEventListener('hashchange', onNav);
+  function cleanup() { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', onLeave); window.removeEventListener('hashchange', onNav); }
+  return save;
+}
+
+function resumeNotice(el, t) {
+  const box = el.closest('.player') || el.parentElement;
+  if (!box || box.querySelector('.resume-note')) return;
+  const n = document.createElement('div');
+  n.className = 'resume-note';
+  n.innerHTML = `↻ Resuming from ${fmtDuration(t)} <button type="button">Start over</button>`;
+  n.querySelector('button').onclick = () => { el.currentTime = 0; n.remove(); };
+  box.appendChild(n);
+  setTimeout(() => n.remove(), 6000);
+}
+
 async function loadCategories() {
   categories = await api('/videos/categories');
   return categories;
@@ -127,14 +193,14 @@ function thumbHtml(v) {
   const ph = kind === 'audio' ? '🎧' : kind === 'file' ? '📄' : catIcon(v.category);
   return `<div class="vthumb k-${kind}">${v.thumb_url ? `<img src="${esc(v.thumb_url)}" alt="" loading="lazy">` : `<div class="vthumb-ph">${ph}${kind === 'file' ? `<span class="ext">${esc(fileExt(v))}</span>` : ''}</div>`}
     ${kind !== 'video' ? `<span class="vkind">${kind === 'audio' ? '🎧 Audio' : '📄 ' + esc(fileExt(v))}</span>` : ''}
-    ${v.duration && kind !== 'file' ? `<span class="vdur">${fmtDuration(v.duration)}</span>` : ''}${v.status !== 'approved' ? `<span class="vstatus">${v.status === 'pending' ? 'Awaiting review' : 'Rejected'}</span>` : ''}</div>`;
+    ${v.duration && kind !== 'file' ? `<span class="vdur">${fmtDuration(v.duration)}</span>` : ''}${v.status !== 'approved' ? `<span class="vstatus">${v.status === 'pending' ? 'Awaiting review' : 'Rejected'}</span>` : ''}${kind !== 'file' && watchedFraction(v.id) ? `<span class="vprog"><i style="width:${Math.round(watchedFraction(v.id) * 100)}%"></i></span>` : ''}</div>`;
 }
 
 function cardHtml(v, { compact = false, showChannel = true } = {}) {
   return `<a class="vcard ${compact ? 'compact' : ''}" href="#/videos/watch/${v.id}">${thumbHtml(v)}
     <div class="vmeta">${compact || !showChannel ? '' : `<div class="avatar sm">${esc(initials(v.channel_name))}</div>`}
       <div style="min-width:0"><div class="vtitle">${esc(v.title)}</div>
-      <div class="muted small">${v.speaker ? `🎤 ${esc(v.speaker)}<br>` : ''}${showChannel ? esc(v.channel_name) + '<br>' : ''}${fmtViews(v.views, v.kind)} · ${ago(v.created_at)}</div></div></div></a>`;
+      <div class="muted small">${v.speaker ? `🎤 ${esc(v.speaker)}<br>` : ''}${showChannel ? esc(v.channel_name) + '<br>' : ''}${fmtViews(v.views, v.kind)}${v.likes ? ` · 👍 ${v.likes}` : ''} · ${ago(v.created_at)}</div></div></div></a>`;
 }
 
 async function renderDownloads(view, playId) {
@@ -164,6 +230,7 @@ async function renderDownloads(view, playId) {
     $('#dlPlayer').innerHTML = d.kind === 'audio'
       ? `<div class="card" style="margin-bottom:10px"><h3>🎧 ${esc(d.title)}</h3><audio src="${url}" controls autoplay style="width:100%"></audio></div>`
       : `<div class="player" style="margin-bottom:10px"><video src="${url}" controls autoplay playsinline></video></div><h3>${esc(d.title)}</h3>`;
+    rememberPlayback($('#dlPlayer video, #dlPlayer audio'), d.id);
     $('#dlPlayer').scrollIntoView({ behavior: 'smooth' });
   };
   view.onclick = async (e) => {
@@ -263,9 +330,15 @@ async function renderBrowse(view, sub, arg) {
     // Home: a shelf per topic that has uploads, YouTube-style.
     const latest = await api('/videos?limit=100' + kq);
     if (!latest.length) { body.innerHTML = gridHtml([]); return; }
-    const shelves = categories.filter((c) => latest.some((v) => hasTopic(v, c.key)));
-    body.innerHTML = `<h3>Latest</h3>${gridHtml(latest.slice(0, 8))}` + shelves.map((c) => {
-      const vids = latest.filter((v) => hasTopic(v, c.key)).slice(0, 4);
+    // Each video shows only once here: the newest under "Latest", the rest on the shelf of
+    // their first topic. Topic pages and "See all" still list every video with that topic.
+    const top = latest.slice(0, 8);
+    const homeTopic = (v) => categories.find((c) => hasTopic(v, c.key) && (v.topics?.[0]?.key ?? v.category) === c.key)
+      || categories.find((c) => hasTopic(v, c.key));
+    const rest = latest.slice(8);
+    const shelves = categories.filter((c) => rest.some((v) => homeTopic(v) === c));
+    body.innerHTML = `<h3>Latest</h3>${gridHtml(top)}` + shelves.map((c) => {
+      const vids = rest.filter((v) => homeTopic(v) === c).slice(0, 4);
       return `<div class="row" style="margin-top:24px"><h3 style="flex:1;margin:0">${c.icon} ${esc(c.label)}</h3><a href="${withKind('#/videos/c/' + c.key, kind)}" class="small">See all ›</a></div>${gridHtml(vids)}`;
     }).join('');
   }
@@ -358,6 +431,8 @@ function mediaPlayerHtml(v) {
   return `<div class="player"><video id="player" src="${esc(v.src)}" controls playsinline preload="metadata" ${v.thumb_url ? `poster="${esc(v.thumb_url)}"` : ''}></video></div>`;
 }
 
+const likeLabel = (liked, n) => `<span class="like-ico">👍</span> ${liked ? 'Liked' : 'Like'}${n ? ` · <b>${n}</b>` : ''}`;
+
 async function renderWatch(view, id) {
   const v = await api('/videos/' + id);
   const mine = v.uploader_id === state.user.id;
@@ -366,6 +441,7 @@ async function renderWatch(view, id) {
   view.innerHTML = `<div class="page wide watch">
     <div class="watch-main">
       ${mediaPlayerHtml(v)}
+      ${v.processing || (v.kind === 'video' && v.processed === 0) ? `<div class="card small" style="margin-top:10px">⚙️ Getting this video ready to play on phones. This can take a few minutes for long videos; refresh later if it doesn't play yet.</div>` : ''}
       ${v.status !== 'approved' ? `<div class="card small" style="margin-top:10px">⏳ ${v.status === 'pending' ? `This ${what} is waiting for a moderator. Only you and moderators can see it.` : `This ${what} was not approved.`}</div>` : ''}
       <h2 style="margin-top:12px">${esc(v.title)}</h2>
       ${v.speaker ? `<a class="speaker-link" href="${speakerHref(v.speaker)}">🎤 ${esc(v.speaker)} <span class="muted small">· more from them ›</span></a>` : ''}
@@ -374,7 +450,7 @@ async function renderWatch(view, id) {
           <div><b>${esc(v.channel_name)}</b><div class="muted small" id="subCount">${plural(v.subscribers, 'subscriber')}</div></div></a>
         ${mine ? '' : `<button class="btn small ${v.subscribed ? 'ghost' : ''}" id="subBtn">${v.subscribed ? 'Subscribed ✓' : 'Subscribe'}</button>`}
         <span class="spacer"></span>
-        <button class="btn small ghost" id="likeBtn">${v.liked ? '❤️' : '🤍'} <span>${v.likes}</span> Amen</button>
+        <button class="btn small like-btn ${v.liked ? 'on' : ''}" id="likeBtn" aria-pressed="${v.liked}">${likeLabel(v.liked, v.likes)}</button>
         <button class="btn small ghost" id="shareBtn">↗ Share</button>
         ${offlineSupported() && v.status === 'approved' && v.kind !== 'file' ? `<button class="btn small ghost" id="dlBtn"></button>` : ''}
         ${mine ? '' : `<button class="btn small ghost" id="dmBtn">✉️ Message</button>`}
@@ -402,11 +478,19 @@ async function renderWatch(view, id) {
   if (player) player.addEventListener('timeupdate', () => {
     if (player.currentTime >= Math.min(10, (player.duration || 30) / 3)) countView();
   });
+  rememberPlayback(player, id);
   ['#openFile', '#getFile'].forEach((s) => { const a = $(s); if (a) a.addEventListener('click', countView); });
 
-  $('#likeBtn').onclick = async () => {
-    const r = await api(`/videos/${id}/like`, { method: 'POST' });
-    $('#likeBtn').innerHTML = `${r.liked ? '❤️' : '🤍'} <span>${r.likes}</span> Amen`;
+  const lb = $('#likeBtn');
+  let liked = v.liked, likes = v.likes;
+  const paintLike = () => { lb.innerHTML = likeLabel(liked, likes); lb.classList.toggle('on', liked); lb.setAttribute('aria-pressed', liked); };
+  lb.onclick = async () => {
+    // Show the change at once; the server's count wins when it answers.
+    liked = !liked; likes += liked ? 1 : -1; paintLike();
+    if (liked) { lb.classList.remove('pop'); void lb.offsetWidth; lb.classList.add('pop'); }
+    try { const r = await api(`/videos/${id}/like`, { method: 'POST' }); liked = r.liked; likes = r.likes; }
+    catch (err) { liked = !liked; likes += liked ? 1 : -1; toast(err.message, true); }
+    paintLike();
   };
   const sb = $('#subBtn');
   if (sb) sb.onclick = async () => {
@@ -423,7 +507,7 @@ async function renderWatch(view, id) {
     const paint = (txt) => { dl.textContent = txt || (isDownloaded(id) ? '✓ Downloaded' : '⬇️ Download'); };
     paint(downloading(id) ? '⬇️ Downloading…' : '');
     // Play the saved copy when there is one, so it works without internet.
-    if (isDownloaded(id) && player) offlineUrl(v.src).then((u) => { if (u && player.paused && !player.currentTime) player.src = u; }).catch(() => {});
+    if (isDownloaded(id) && player) offlineUrl(v.src).then((u) => { if (u && player.paused && (!player.currentTime || player.currentTime === resumePoint(id)?.t)) player.src = u; }).catch(() => {});
     dl.onclick = async () => {
       if (downloading(id)) return;
       if (isDownloaded(id)) {

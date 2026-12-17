@@ -22,7 +22,7 @@ plugins {
 
 def twaManifest = [
     applicationId: 'com.gospelbanker.app',
-    hostName: '84-12-94-26.sslip.io', // The domain being opened in the TWA.
+    hostName: 'gospelbanker.org', // The domain being opened in the TWA.
     launchUrl: '/', // The start path for the TWA. Must be relative to the domain.
     name: 'The Gospel Banker', // The application name.
     launcherName: 'Gospel Banker', // The name shown on the Android Launcher.
@@ -77,12 +77,12 @@ android {
             // The URL the Web Manifest for the Progressive Web App that the TWA points to. This
             // is used by Chrome OS and Meta Quest to open the Web version of the PWA instead of
             // the TWA, as it will probably give a better user experience for non-mobile devices.
-            resValue "string", "webManifestUrl", 'https://84-12-94-26.sslip.io/manifest.webmanifest'
+            resValue "string", "webManifestUrl", 'https://gospelbanker.org/manifest.webmanifest'
         
 
         
             // This is used by Meta Quest.
-            resValue "string", "fullScopeUrl", 'https://84-12-94-26.sslip.io/'
+            resValue "string", "fullScopeUrl", 'https://gospelbanker.org/'
         
 
         

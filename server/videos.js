@@ -7,6 +7,7 @@ import { mkdirSync, unlinkSync, statSync, appendFileSync, writeFileSync, renameS
 import { join, extname, resolve } from 'node:path';
 import { db } from './db.js';
 import { isCountry } from '../public/countries.js';
+import { startMediaProcessing, processPending } from './media-processing.js';
 
 export const VIDEO_CATEGORIES = [
   { key: 'music', label: 'Music Videos', icon: '🎵' },
@@ -26,6 +27,7 @@ export const VIDEO_CATEGORIES = [
   { key: 'events', label: 'Camp Meetings & Events', icon: '⛪' },
 ];
 export const MAX_TOPICS = 5;          // topics one upload can be tagged with
+const REPEAT_VIEW_HOURS = Number(process.env.REPEAT_VIEW_HOURS) || 1; // a person's repeat view counts again after this
 const MAX_PENDING_TOPICS = 10;        // new topics one member can have waiting for review
 
 db.exec(`
@@ -77,6 +79,7 @@ export function addColumn(table, column, definition) {
 addColumn('videos', 'kind', "TEXT NOT NULL DEFAULT 'video'");   // video | audio | file
 addColumn('videos', 'speaker', "TEXT NOT NULL DEFAULT ''");     // preacher, author or artist
 addColumn('videos', 'original_name', "TEXT NOT NULL DEFAULT ''");
+addColumn('video_views', 'last_at', "TEXT NOT NULL DEFAULT ''"); // when this person's view last counted
 addColumn('users', 'channel_name', "TEXT NOT NULL DEFAULT ''");
 addColumn('users', 'channel_about', "TEXT NOT NULL DEFAULT ''");
 addColumn('users', 'channel_country', "TEXT NOT NULL DEFAULT ''"); // two-letter code, e.g. KE
@@ -110,6 +113,15 @@ CREATE INDEX IF NOT EXISTS idx_video_topic_links_topic ON video_topic_links(topi
   // Existing uploads keep their one topic: it becomes their first tag.
   db.exec(`INSERT OR IGNORE INTO video_topic_links (video_id, topic_key, pos)
     SELECT v.id, v.category, 0 FROM videos v JOIN video_topics t ON t.key = v.category`);
+  // One-off spelling fix asked for by the app owner (Dec 2026). The key (used in links) stays.
+  // If a correctly spelled topic already exists, its uploads are merged into it instead.
+  const typo = db.prepare(`SELECT key FROM video_topics WHERE label = 'Righteousness by Fath' COLLATE NOCASE`).get();
+  const right = db.prepare(`SELECT key FROM video_topics WHERE label = 'Righteousness by Faith' COLLATE NOCASE`).get();
+  if (typo && right) {
+    db.prepare('INSERT OR IGNORE INTO video_topic_links (video_id, topic_key, pos) SELECT video_id, ?, pos FROM video_topic_links WHERE topic_key = ?').run(right.key, typo.key);
+    db.prepare('UPDATE videos SET category = ? WHERE category = ?').run(right.key, typo.key);
+    db.prepare('DELETE FROM video_topics WHERE key = ?').run(typo.key);
+  } else if (typo) db.prepare(`UPDATE video_topics SET label = 'Righteousness by Faith' WHERE key = ?`).run(typo.key);
 }
 
 // "Sabbath School  lessons" -> "Sabbath School lessons" (trimmed, single spaces, max 40).
@@ -198,6 +210,7 @@ function cleanOldUploads() {
   for (const f of readdirSync(TMP_DIR)) if (!live.has(f)) { try { unlinkSync(join(TMP_DIR, f)); } catch {} }
 }
 cleanOldUploads();
+startMediaProcessing({ videoDir: VIDEO_DIR, tmpDir: TMP_DIR });
 setInterval(cleanOldUploads, 6 * 60 * 60 * 1000).unref();
 
 const removeFiles = (...paths) => paths.filter(Boolean).forEach((p) => { try { unlinkSync(p); } catch {} });
@@ -423,6 +436,7 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
           .get(req.user.id, title, description, category, vfile.filename, tfile?.filename || null, mime, vfile.size,
             kind === 'file' ? 0 : Number(req.body.duration) || 0, status, kind, speaker, vfile.originalname.slice(0, 200));
         setTopics(row.id, topics.keys);
+        if (kind === 'video') processPending();
         const what = { video: 'video', audio: 'audio', file: 'file' }[kind];
         res.json({ video: shape(row, req.user), message: status === 'pending' ? `Uploaded! A moderator will review your ${what} before it goes public.` : 'Published.' });
       } catch (e) {
@@ -455,10 +469,13 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
     res.json({ topics: visibleTopics(v.id, req.user), message: waiting ? 'Saved. New topics show to everyone once a moderator approves them.' : 'Topics saved.' });
   });
 
-  // One view per signed-in person per video.
+  // Every watch counts, but the same person's repeat views of one video count at most
+  // once per REPEAT_VIEW_HOURS, so refreshing or reopening the page can't inflate it.
   app.post('/api/videos/:id/view', auth, (req, res) => {
     const vid = Number(req.params.id);
-    if (q('INSERT OR IGNORE INTO video_views (video_id, user_id) VALUES (?, ?)').run(vid, req.user.id).changes) {
+    if (q(`INSERT INTO video_views (video_id, user_id, last_at) VALUES (?, ?, datetime('now'))
+      ON CONFLICT (video_id, user_id) DO UPDATE SET last_at = datetime('now')
+      WHERE last_at < datetime('now', ?)`).run(vid, req.user.id, `-${REPEAT_VIEW_HOURS} hours`).changes) {
       q('UPDATE videos SET views = views + 1 WHERE id = ?').run(vid);
     }
     res.json({ views: q('SELECT views FROM videos WHERE id = ?').get(vid)?.views || 0 });

@@ -1,6 +1,6 @@
 {
   "packageId": "com.gospelbanker.app",
-  "host": "84-12-94-26.sslip.io",
+  "host": "gospelbanker.org",
   "name": "The Gospel Banker",
   "launcherName": "Gospel Banker",
   "display": "standalone",
@@ -13,8 +13,8 @@
   "backgroundColor": "#14284B",
   "enableNotifications": false,
   "startUrl": "/",
-  "iconUrl": "https://84-12-94-26.sslip.io/icons/icon-512.png",
-  "maskableIconUrl": "https://84-12-94-26.sslip.io/icons/icon-512.png",
+  "iconUrl": "https://gospelbanker.org/icons/icon-512.png",
+  "maskableIconUrl": "https://gospelbanker.org/icons/icon-512.png",
   "splashScreenFadeOutDuration": 300,
   "signingKey": {
     "path": "./gospel-banker-upload.jks",
@@ -24,7 +24,7 @@
   "appVersionCode": 1,
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
-  "webManifestUrl": "https://84-12-94-26.sslip.io/manifest.webmanifest",
+  "webManifestUrl": "https://gospelbanker.org/manifest.webmanifest",
   "fallbackType": "customtabs",
   "features": {},
   "alphaDependencies": {
@@ -33,7 +33,7 @@
   "enableSiteSettingsShortcut": true,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
-  "fullScopeUrl": "https://84-12-94-26.sslip.io/",
+  "fullScopeUrl": "https://gospelbanker.org/",
   "minSdkVersion": 24,
   "orientation": "default",
   "fingerprints": [],

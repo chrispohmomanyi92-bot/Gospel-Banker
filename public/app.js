@@ -5,7 +5,7 @@ import { renderStores, pendingStoresHtml, storeShelf } from './stores.js';
 import { renderOrders } from './orders.js';
 import { renderJobs, decorateJobCards } from './jobs.js';
 import { renderBible, lastRead, parseRef } from './bible.js';
-import { renderHymnal, hymnLanguages, langSelect, savedLang } from './hymnal.js';
+import { renderHymnal } from './hymnal.js';
 const $ = (sel, el = document) => el.querySelector(sel);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const initials = (name) => (name || '?').split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
@@ -187,18 +187,9 @@ async function renderFeed(view, kind) {
     <section class="home-sec word">
       <div class="sec-head"><h2>Word & worship</h2></div>
       <div class="word-grid">
-        <div class="word-card bible">
-          <a class="wc-top" href="#/bible${last ? `/${last.book}/${last.chapter}` : ''}"><span class="wc-ico">📖</span><span><b>Holy Bible</b><span class="muted small">${last ? `Continue: ${esc(last.name)} ${last.chapter}` : 'King James Version'}</span></span></a>
-          <form class="wc-form" id="homeBibleGo"><input type="search" name="ref" placeholder="John 3:16" aria-label="Bible reference"><button class="btn small">Read</button></form>
-        </div>
-        <div class="word-card hymnal">
-          <a class="wc-top" href="#/hymnal"><span class="wc-ico">🎵</span><span><b>SDA Hymnal</b><span class="muted small">Words & sheet music</span></span></a>
-          <form class="wc-form" id="homeHymnGo"><span id="homeLangBox"><select class="lang-select" aria-label="Hymnal language"><option>English</option></select></span><input type="number" name="n" min="1" placeholder="No." aria-label="Hymn number"><button class="btn small">Open</button></form>
-        </div>
-        <div class="word-card egw">
-          <a class="wc-top" href="#/library/egw"><span class="wc-ico">📜</span><span><b>EGW Writings</b><span class="muted small">Ellen G. White's books</span></span></a>
-          <form class="wc-form" id="homeEgwGo"><input type="search" name="q" placeholder="Steps to Christ…" aria-label="Search Ellen G. White's writings"><button class="btn small">Search</button></form>
-        </div>
+        <a class="word-tile bible" href="${last ? `#/bible/${last.book}/${last.chapter}` : '#/bible'}"><span class="wc-ico">📖</span><b>Holy Bible</b><span class="wt-sub">${last ? `${esc(last.name)} ${last.chapter}` : 'KJV'}</span><span class="wt-go">Read ›</span></a>
+        <a class="word-tile hymnal" href="#/hymnal"><span class="wc-ico">🎵</span><b>SDA Hymnal</b><span class="wt-sub">Words & music</span><span class="wt-go">Open ›</span></a>
+        <a class="word-tile egw" href="#/library/egw"><span class="wc-ico">📜</span><b>EGW Writings</b><span class="wt-sub">E. G. White</span><span class="wt-go">Open ›</span></a>
       </div>
     </section>
     <nav class="quick">${QUICK.map(([k, i, l]) => k.startsWith('#')
@@ -267,7 +258,7 @@ async function renderFeed(view, kind) {
   await loadPosts(kind);
 }
 
-// Bible, hymnal and EGW shortcuts at the top of the home screen.
+// Verse-of-the-day link at the top of the home screen.
 function wireWordCards(view) {
   const goRef = async (text) => {
     const r = await parseRef(text).catch(() => null);
@@ -275,28 +266,6 @@ function wireWordCards(view) {
     location.hash = `#/bible/${r.book}/${r.chapter}${r.verse ? '?v=' + r.verse : ''}`;
   };
   $('.verse-ref', view).onclick = (e) => { e.preventDefault(); goRef(e.currentTarget.dataset.ref); };
-  $('#homeBibleGo', view).onsubmit = (e) => {
-    e.preventDefault();
-    const t = new FormData(e.target).get('ref').trim();
-    if (t) goRef(t); else location.hash = $('.word-card.bible .wc-top', view).getAttribute('href');
-  };
-  hymnLanguages().then((langs) => {
-    const box = $('#homeLangBox', view);
-    if (box) box.innerHTML = langSelect(langs, savedLang(), 'homeHymnLang');
-  }).catch(() => {});
-  $('#homeHymnGo', view).onsubmit = (e) => {
-    e.preventDefault();
-    const lang = $('#homeHymnLang', view)?.value || savedLang();
-    const n = Number(new FormData(e.target).get('n'));
-    try { localStorage.setItem('gb_hymn_lang', lang); } catch {}
-    location.hash = `#/hymnal/${lang}${n > 0 ? '/' + n : ''}`;
-  };
-  $('#homeEgwGo', view).onsubmit = (e) => {
-    e.preventDefault();
-    const term = new FormData(e.target).get('q').trim();
-    if (!term) { location.hash = '#/library/egw'; return; }
-    window.open('https://egwwritings.org/search?query=' + encodeURIComponent(term), '_blank', 'noopener');
-  };
 }
 
 function drawLauncher() {
@@ -619,6 +588,27 @@ function youtubeId(url) {
   return m && m[1];
 }
 
+// Free audio sermon archives from preachers whose work lives on websites rather
+// than YouTube. We only link out: AudioVerse allows reuse of its CC BY-NC-ND
+// recordings with credit, the other sites ask for permission before re-hosting.
+const AUDIO_SERMONS = [
+  { name: 'W.D. Frazee', note: 'Founder of Wildwood. Hundreds of sermons, free MP3s and transcripts.', url: 'https://wdfsermons.org/?p=42556', site: 'wdfsermons.org' },
+  { name: 'Graham Maxwell', note: 'Conversations About God and Book by Book studies.', url: 'https://pineknoll.org/ssl/pine-knoll-publications-ssl/', site: 'pineknoll.org' },
+  { name: 'Glenn Coon', note: 'The ABCs of prayer and Healing Laboratory series.', url: 'https://www.audioverse.org/en/presenters/806/glenn-coon', site: 'AudioVerse' },
+  { name: 'Joe Crews', note: 'Founder of Amazing Facts. Classic Bible messages.', url: 'https://www.audioverse.org/en/presenters/2427/teachings', site: 'AudioVerse' },
+  { name: 'Dennis Priebe', note: 'The real gospel, righteousness by faith.', url: 'https://www.audioverse.org/en/presenters/18/teachings', site: 'AudioVerse' },
+  { name: 'H.M.S. Richards Sr.', note: 'The Voice of Prophecy radio archive.', url: 'https://audioverse.org/en/blog/198/voice-of-prophecy-now-on-audioverse', site: 'AudioVerse' },
+  { name: 'More classic preachers', note: 'Browse thousands of free Adventist sermons.', url: 'https://www.audioverse.org/en/presenters', site: 'AudioVerse' },
+];
+
+function audioSermonsHtml() {
+  return `<div class="row" style="margin:14px 0 6px"><b style="flex:1">🎧 Audio sermons</b><span class="muted small">Free to listen</span></div>
+    <div class="shelf audio-shelf">${AUDIO_SERMONS.map((a) => `<a class="card acard" href="${esc(a.url)}" target="_blank" rel="noopener">
+      <div class="acard-icon">🎙️</div><b>${esc(a.name)}</b><div class="muted small">${esc(a.note)}</div>
+      <div class="acard-site small">Listen on ${esc(a.site)} ↗</div></a>`).join('')}</div>
+    <p class="muted small" style="margin:2px 0 12px">Classic preachers whose sermons are kept on their own websites. They open on the original site.</p>`;
+}
+
 const VIDEO_LINK = { 'music-videos': 'music', music: 'music', sermons: 'sermons', health: 'health', podcasts: 'podcasts', mission: 'mission', testimonies: 'testimonies', 'bible-study': 'bible-study', events: 'events' };
 
 function itemHtml(it) {
@@ -647,10 +637,11 @@ async function renderSection(view, key) {
     : VIDEO_LINK[key] ? `<a class="card row" style="text-decoration:none;color:inherit" href="#/videos/c/${VIDEO_LINK[key]}"><span style="font-size:1.6rem">▶️</span><div style="flex:1"><b>Watch ${esc(sec.label)} videos</b><div class="muted small">Uploaded by the community, right here in the app</div></div><span>›</span></a>` + (key === 'testimonies' ? `<div class="card">Have a written testimony? <a href="#/feed/testimony">Share it on the Feed</a>.</div>` : '')
     : key === 'stores' ? `<a class="card row" style="text-decoration:none;color:inherit" href="#/stores"><span style="font-size:1.6rem">🛍️</span><div style="flex:1"><b>Member stores</b><div class="muted small">Books, health foods, crafts and services sold by members. Open your own store too.</div></div><span>›</span></a>`
     : key === 'testimonies' ? `<div class="card">Have a testimony? <a href="#/feed/testimony">Share it on the Feed</a> and choose "Testimony".</div>` : '';
+  const audio = key === 'sermons' ? audioSermonsHtml() : '';
   view.innerHTML = `<div class="page">
     <a href="#/library" class="muted small" style="text-decoration:none">← Library</a>
     <div class="row" style="margin:6px 0 4px"><h2 style="flex:1;margin:0">${sec.icon} ${esc(sec.label)}</h2><button class="btn small gold" id="submitBtn">${staff ? '+ Add' : '+ Suggest'}</button></div>
-    <p class="muted">${esc(sec.blurb)}</p>${extra}
+    <p class="muted">${esc(sec.blurb)}</p>${extra}${audio}
     ${items.length ? items.map(itemHtml).join('') : '<div class="empty">Nothing here yet.</div>'}</div>`;
   $('#submitBtn').onclick = () => submitDialog(sec, staff);
   if (key === 'jobs') await decorateJobCards(view);

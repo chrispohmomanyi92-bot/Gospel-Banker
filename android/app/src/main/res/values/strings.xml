@@ -34,7 +34,7 @@
         \"relation\": [\"delegate_permission/common.handle_all_urls\"],
         \"target\": {
             \"namespace\": \"web\",
-            \"site\": \"https://84-12-94-26.sslip.io\"
+            \"site\": \"https://gospelbanker.org\"
         }
     }]
     

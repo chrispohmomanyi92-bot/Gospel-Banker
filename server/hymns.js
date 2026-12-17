@@ -46,6 +46,23 @@ CREATE TABLE IF NOT EXISTS hymns (
 CREATE INDEX IF NOT EXISTS idx_hymns_lang ON hymns(lang, number);
 `);
 
+// Bundled hymnals added with the copyright holder's permission (see each row's source).
+// Loaded once at start-up: only numbers that are missing are added, so anything an
+// admin has typed or corrected in the app is never overwritten.
+const SEEDS = { sw: './seed/hymns-sw.json' };
+for (const [lang, file] of Object.entries(SEEDS)) {
+  let rows = [];
+  try { rows = JSON.parse(readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8')); } catch { continue; }
+  const add = db.prepare(`INSERT OR IGNORE INTO hymns (lang, number, title, english_number, verses, refrain, source)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  let added = 0;
+  for (const h of rows) {
+    const verses = String(h.words || '').split(/\n\s*\n/).map((v) => v.trim()).filter(Boolean).slice(0, 12);
+    added += add.run(lang, h.number, h.title, h.english_number ?? null, JSON.stringify(verses), h.refrain || '', h.source).changes;
+  }
+  if (added) console.log(`Hymnal: added ${added} bundled ${lang} hymns`);
+}
+
 // English titles, so other languages can show "English #108 Amazing Grace".
 const EN = JSON.parse(readFileSync(fileURLToPath(new URL('../public/hymnal/en.json', import.meta.url)), 'utf8'));
 export const englishTitle = (n) => db.prepare("SELECT title FROM hymns WHERE lang = 'en' AND number = ?").get(Number(n))?.title

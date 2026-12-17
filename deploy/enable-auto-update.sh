@@ -7,6 +7,12 @@ set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Please run with sudo."; exit 1; }
 APP_DIR=/opt/gospel-banker
 
+# ffmpeg gets uploaded videos ready to play on phones (see server/media-processing.js).
+if ! command -v ffmpeg >/dev/null; then
+  echo "Installing ffmpeg"
+  DEBIAN_FRONTEND=noninteractive apt-get update -y -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg
+fi
+
 cat > /etc/systemd/system/gospel-banker-update.service <<UNIT
 [Unit]
 Description=Install the latest version of The Gospel Banker from GitHub

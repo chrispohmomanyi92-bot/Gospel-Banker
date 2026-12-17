@@ -40,7 +40,7 @@ ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-$(ask 'Claude API key for AI language fi
 say "Installing system packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
-apt-get install -y curl git ca-certificates gnupg debian-keyring debian-archive-keyring apt-transport-https openssl
+apt-get install -y curl git ca-certificates gnupg debian-keyring debian-archive-keyring apt-transport-https openssl ffmpeg
 
 # Small free servers have 1 GB of RAM; add swap so npm installs don't run out of memory.
 if [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo)" -lt 2000000 ] && ! swapon --show | grep -q .; then
