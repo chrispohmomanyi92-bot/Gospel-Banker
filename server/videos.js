@@ -334,6 +334,8 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
     if (speaker) { where.push('v.speaker = ? COLLATE NOCASE'); args.push(String(speaker).trim()); }
     if (term) { where.push(`(v.title LIKE ? OR v.description LIKE ? OR v.speaker LIKE ? OR ${CHANNEL_NAME} LIKE ?)`); args.push(...Array(4).fill(`%${term}%`)); }
     if (exclude) { where.push('v.id != ?'); args.push(Number(exclude)); }
+    // Hide uploads from people this member blocked (they can still open that channel on purpose).
+    if (!channel) { where.push('v.uploader_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)'); args.push(req.user.id); }
     const order = sort === 'popular' ? 'v.views DESC, v.id DESC' : 'v.id DESC';
     const limit = Math.min(Number(req.query.limit) || 60, 100);
     res.json(q(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${limit}`).all(...args).map(shapeFor(req.user)));
@@ -489,7 +491,9 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
   });
 
   app.get('/api/videos/:id/comments', auth, (req, res) => {
-    res.json(q(`SELECT c.*, u.display_name AS author_name FROM video_comments c JOIN users u ON u.id = c.author_id WHERE video_id = ? ORDER BY c.id DESC`).all(req.params.id));
+    res.json(q(`SELECT c.*, u.display_name AS author_name FROM video_comments c JOIN users u ON u.id = c.author_id
+      WHERE video_id = ? AND c.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
+        AND (c.hidden = 0 OR c.author_id = ? OR ? = 1) ORDER BY c.id DESC`).all(req.params.id, req.user.id, req.user.id, isStaff(req.user) ? 1 : 0));
   });
 
   app.post('/api/videos/:id/comments', auth, async (req, res) => {

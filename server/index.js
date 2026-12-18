@@ -13,7 +13,9 @@ import { registerOrderRoutes } from './orders.js';
 import { registerDonateRoutes } from './donate.js';
 import { registerJobRoutes } from './jobs.js';
 import { registerHymnRoutes } from './hymns.js';
+import { registerSafetyRoutes, NOT_BLOCKED, blockedIds, blockedBetween, suspendedUntil } from './safety.js';
 import { registerBibleNoteRoutes } from './bible-notes.js';
+import { registerPasswordResetRoutes, EMAIL_RE } from './password-reset.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || randomBytes(32).toString('hex');
 if (!process.env.JWT_SECRET) console.warn('JWT_SECRET not set: using a random secret, logins reset on restart.');
@@ -21,14 +23,26 @@ const STRIKES_BEFORE_MUTE = 3;
 const MUTE_MINUTES = 60;
 
 seedIfEmpty();
+// Email for password reset (optional; never shown to other members), and when the
+// password last changed (older sign-ins stop working after a reset).
+addColumn('users', 'email', "TEXT NOT NULL DEFAULT ''");
+addColumn('users', 'pw_changed_at', 'INTEGER NOT NULL DEFAULT 0');
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email != ''");
 
 const app = express();
+// Caddy on the same server passes on the visitor's real address.
+app.set('trust proxy', 'loopback');
 app.use(express.json({ limit: '200kb' }));
+// Digital Asset Links: proves to Android that the Google Play app belongs to this site.
+app.use('/.well-known', express.static(fileURLToPath(new URL('../public/.well-known', import.meta.url))));
+app.get(['/privacy', '/delete-account'], (req, res) => res.sendFile(fileURLToPath(new URL('../public/privacy.html', import.meta.url))));
 app.use(express.static(fileURLToPath(new URL('../public', import.meta.url))));
 
 // ---------- helpers ----------
 const q = (sql) => db.prepare(sql);
 const publicUser = (u) => u && ({ id: u.id, username: u.username, display_name: u.display_name, role: u.role, headline: u.headline, church: u.church, bio: u.bio });
+// Your own account: also shows your email, which other members never see.
+const selfUser = (u) => u && ({ ...publicUser(u), email: u.email || '' });
 const sign = (u) => jwt.sign({ uid: u.id }, JWT_SECRET, { expiresIn: '30d' });
 const userById = (id) => q('SELECT * FROM users WHERE id = ?').get(id);
 const isStaff = (u) => u.role === 'admin' || u.role === 'moderator';
@@ -36,14 +50,21 @@ const isStaff = (u) => u.role === 'admin' || u.role === 'moderator';
 function auth(req, res, next) {
   const token = (req.headers.authorization || '').replace(/^Bearer /, '');
   try {
-    const { uid } = jwt.verify(token, JWT_SECRET);
+    const { uid, iat } = jwt.verify(token, JWT_SECRET);
     req.user = userById(uid);
-    if (!req.user) throw new Error('no user');
-    next();
+    if (!req.user || iat < (req.user.pw_changed_at || 0)) throw new Error('no user');
   } catch {
-    res.status(401).json({ error: 'Please sign in.' });
+    return res.status(401).json({ error: 'Please sign in.' });
   }
+  // Suspended members can read, report, block and delete their account, but not post, chat or upload.
+  const until = suspendedUntil(req.user);
+  if (until && req.method !== 'GET' && !SUSPENDED_MAY.test(req.originalUrl.split('?')[0] + ' ' + req.method)) {
+    return res.status(403).json({ error: suspendedMessage(until), suspended: true });
+  }
+  next();
 }
+const SUSPENDED_MAY = /^\/api\/(reports|blocks\/\d+|me) (POST|DELETE)$|^\/api\/auth\//;
+const suspendedMessage = (until) => `Your account is suspended until ${until} UTC because moderators removed content you posted. You can still read, but not post, chat or upload.`;
 const staffOnly = (req, res, next) => (isStaff(req.user) ? next() : res.status(403).json({ error: 'Moderators only.' }));
 
 // Runs the filter, records strikes, and mutes repeat offenders.
@@ -74,40 +95,84 @@ const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
 // ---------- auth & profiles ----------
 app.post('/api/auth/register', wrap(async (req, res) => {
   const { username, password, display_name, church = '', headline = '' } = req.body || {};
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (email && !EMAIL_RE.test(email)) return res.status(400).json({ error: 'That email address does not look right.' });
   if (!/^[a-zA-Z0-9_.]{3,24}$/.test(username || '')) return res.status(400).json({ error: 'Username: 3-24 letters, numbers, _ or .' });
   if ((password || '').length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
   if (!display_name?.trim()) return res.status(400).json({ error: 'Please enter your name.' });
   const nameCheck = await moderate(`${username} ${display_name} ${headline}`);
   if (nameCheck.flagged) return res.status(400).json({ error: 'Please choose a respectful name.' });
   if (q('SELECT 1 FROM users WHERE username = ?').get(username)) return res.status(409).json({ error: 'That username is taken.' });
-  const id = q('INSERT INTO users (username, display_name, password_hash, church, headline) VALUES (?, ?, ?, ?, ?)')
-    .run(username, display_name.trim(), bcrypt.hashSync(password, 10), church.trim(), headline.trim()).lastInsertRowid;
+  if (email && q('SELECT 1 FROM users WHERE email = ?').get(email)) return res.status(409).json({ error: 'That email address is already used by another account.' });
+  const id = q('INSERT INTO users (username, display_name, password_hash, church, headline, email) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(username, display_name.trim(), bcrypt.hashSync(password, 10), church.trim(), headline.trim(), email).lastInsertRowid;
   const user = userById(id);
-  res.json({ token: sign(user), user: publicUser(user) });
+  res.json({ token: sign(user), user: selfUser(user) });
 }));
 
 app.post('/api/auth/login', wrap(async (req, res) => {
   const { username, password } = req.body || {};
-  const user = q('SELECT * FROM users WHERE username = ?').get(username || '');
+  const login = String(username || '').trim();
+  // Sign in with your username or your email address.
+  const user = q('SELECT * FROM users WHERE username = ?').get(login) || (login.includes('@') ? q('SELECT * FROM users WHERE email = ?').get(login.toLowerCase()) : null);
   if (!user || !bcrypt.compareSync(password || '', user.password_hash)) return res.status(401).json({ error: 'Wrong username or password.' });
-  res.json({ token: sign(user), user: publicUser(user) });
+  res.json({ token: sign(user), user: selfUser(user) });
 }));
 
-app.get('/api/me', auth, (req, res) => res.json({ user: publicUser(req.user), aiModeration: aiEnabled() }));
+app.get('/api/me', auth, (req, res) => res.json({ user: selfUser(req.user), aiModeration: aiEnabled(), blocked: blockedIds(req.user.id), suspended_until: suspendedUntil(req.user) }));
 
 app.patch('/api/me', auth, wrap(async (req, res) => {
   const { display_name, headline, church, bio } = req.body || {};
   const check = await moderate([display_name, headline, church, bio].filter(Boolean).join(' '));
   if (check.flagged) return res.status(400).json({ error: 'Please keep your profile respectful.' });
-  q('UPDATE users SET display_name = COALESCE(?, display_name), headline = COALESCE(?, headline), church = COALESCE(?, church), bio = COALESCE(?, bio) WHERE id = ?')
-    .run(display_name ?? null, headline ?? null, church ?? null, bio ?? null, req.user.id);
-  res.json({ user: publicUser(userById(req.user.id)) });
+  let email = null;
+  if (req.body?.email !== undefined) {
+    email = String(req.body.email || '').trim().toLowerCase();
+    if (email && !EMAIL_RE.test(email)) return res.status(400).json({ error: 'That email address does not look right.' });
+    if (email && q('SELECT 1 FROM users WHERE email = ? AND id != ?').get(email, req.user.id)) return res.status(409).json({ error: 'That email address is already used by another account.' });
+  }
+  q('UPDATE users SET display_name = COALESCE(?, display_name), headline = COALESCE(?, headline), church = COALESCE(?, church), bio = COALESCE(?, bio), email = COALESCE(?, email) WHERE id = ?')
+    .run(display_name ?? null, headline ?? null, church ?? null, bio ?? null, email, req.user.id);
+  res.json({ user: selfUser(userById(req.user.id)) });
+}));
+
+// Delete your own account and what you posted (Google Play requires this in-app).
+// Walks every table that points at users: rows that must have an owner are deleted,
+// optional links are cleared, and ON DELETE CASCADE handles the rest.
+function deleteAccount(uid) {
+  const tables = q("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name);
+  const links = [];
+  for (const t of tables) {
+    const cols = Object.fromEntries(q(`PRAGMA table_info("${t}")`).all().map((c) => [c.name, c]));
+    for (const fk of q(`PRAGMA foreign_key_list("${t}")`).all()) {
+      if (fk.table === 'users' && !['CASCADE', 'SET NULL'].includes(fk.on_delete)) links.push({ t, col: fk.from, required: !!cols[fk.from]?.notnull });
+    }
+  }
+  db.exec('BEGIN');
+  try {
+    for (const l of links.filter((l) => !l.required)) q(`UPDATE "${l.t}" SET "${l.col}" = NULL WHERE "${l.col}" = ?`).run(uid);
+    for (const l of links.filter((l) => l.required)) q(`DELETE FROM "${l.t}" WHERE "${l.col}" = ?`).run(uid);
+    q('DELETE FROM users WHERE id = ?').run(uid);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+app.delete('/api/me', auth, wrap(async (req, res) => {
+  const { password } = req.body || {};
+  const user = userById(req.user.id);
+  if (!bcrypt.compareSync(password || '', user.password_hash)) return res.status(403).json({ error: 'That password is not right.' });
+  if (user.role === 'admin' && q("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get().n < 2) {
+    return res.status(400).json({ error: 'You are the only admin. Make someone else an admin before deleting your account.' });
+  }
+  deleteAccount(user.id);
+  io.in(`user:${user.id}`).disconnectSockets(true);
+  res.json({ ok: true });
 }));
 
 app.get('/api/users', auth, (req, res) => {
   const term = `%${(req.query.q || '').trim()}%`;
-  const rows = q('SELECT * FROM users WHERE id != ? AND (username LIKE ? OR display_name LIKE ? OR church LIKE ?) ORDER BY display_name LIMIT 30')
-    .all(req.user.id, term, term, term);
+  const rows = q(`SELECT * FROM users WHERE id != ? AND ${NOT_BLOCKED('id')} AND (username LIKE ? OR display_name LIKE ? OR church LIKE ?) ORDER BY display_name LIMIT 30`)
+    .all(req.user.id, req.user.id, term, term, term);
   res.json(rows.map(publicUser));
 });
 
@@ -115,7 +180,7 @@ app.get('/api/users/:id', auth, (req, res) => {
   const u = userById(req.params.id);
   if (!u) return res.status(404).json({ error: 'Not found' });
   const posts = q('SELECT COUNT(*) AS n FROM posts WHERE author_id = ?').get(u.id).n;
-  res.json({ ...publicUser(u), posts });
+  res.json({ ...publicUser(u), posts, blocked: blockedIds(req.user.id).includes(u.id) });
 });
 
 // ---------- chat ----------
@@ -143,6 +208,7 @@ app.post('/api/conversations', auth, wrap(async (req, res) => {
   const { user_ids = [], name } = req.body || {};
   const ids = [...new Set(user_ids.map(Number).filter((id) => id && id !== req.user.id && userById(id)))];
   if (!ids.length) return res.status(400).json({ error: 'Pick at least one person.' });
+  if (ids.some((id) => blockedBetween(req.user.id, id))) return res.status(403).json({ error: "You can't start a chat with someone who is blocked." });
   const isGroup = ids.length > 1 || Boolean(name);
   if (!isGroup) {
     const existing = q(`SELECT c.id FROM conversations c
@@ -167,7 +233,7 @@ app.get('/api/conversations/:id/messages', auth, (req, res) => {
   const rows = q(`SELECT m.*, u.display_name AS sender_name, r.body AS reply_body, ru.display_name AS reply_name
     FROM messages m JOIN users u ON u.id = m.sender_id
     LEFT JOIN messages r ON r.id = m.reply_to LEFT JOIN users ru ON ru.id = r.sender_id
-    WHERE m.conversation_id = ? AND m.id < ? ORDER BY m.id DESC LIMIT 50`).all(cid, before).reverse();
+    WHERE m.conversation_id = ? AND m.id < ? AND ${NOT_BLOCKED('m.sender_id')} ORDER BY m.id DESC LIMIT 50`).all(cid, before, req.user.id).reverse();
   if (rows.length) markRead(cid, req.user.id, rows.at(-1).id);
   // Read ticks: a message is read once every other member has opened the chat past it.
   const reads = readMap(cid);
@@ -186,7 +252,12 @@ function markRead(cid, uid, messageId) {
 addColumn('messages', 'reply_to', 'INTEGER');
 
 async function sendMessage(user, cid, body, replyTo) {
+  const until = suspendedUntil(userById(user.id));
+  if (until) return { error: suspendedMessage(until), blocked: true };
   if (!memberOf(cid, user.id)) return { error: 'Not in this chat.' };
+  const conv = q('SELECT is_group FROM conversations WHERE id = ?').get(cid);
+  const other = conv && !conv.is_group && q('SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?').get(cid, user.id);
+  if (other && blockedBetween(user.id, other.user_id)) return { error: "You can't send messages in this chat because one of you has blocked the other.", blocked: true };
   const text = String(body || '').trim().slice(0, 4000);
   if (!text) return { error: 'Empty message.' };
   const verdict = await screen(userById(user.id), text, 'message');
@@ -235,8 +306,8 @@ app.get('/api/posts', auth, (req, res) => {
       (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id AND l.user_id = ?) AS liked,
       (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comment_count
     FROM posts p JOIN users u ON u.id = p.author_id
-    ${kind ? 'WHERE p.kind = ?' : ''}
-    ORDER BY p.id DESC LIMIT 100`).all(...(kind ? [req.user.id, kind] : [req.user.id]));
+    WHERE ${NOT_BLOCKED('p.author_id')} AND (p.hidden = 0 OR p.author_id = ? OR ? = 1) ${kind ? 'AND p.kind = ?' : ''}
+    ORDER BY p.id DESC LIMIT 100`).all(req.user.id, req.user.id, req.user.id, isStaff(req.user) ? 1 : 0, ...(kind ? [kind] : []));
   res.json(rows);
 });
 
@@ -267,7 +338,9 @@ app.post('/api/posts/:id/like', auth, (req, res) => {
 });
 
 app.get('/api/posts/:id/comments', auth, (req, res) => {
-  res.json(q(`SELECT c.*, u.display_name AS author_name FROM comments c JOIN users u ON u.id = c.author_id WHERE post_id = ? ORDER BY c.id`).all(req.params.id));
+  res.json(q(`SELECT c.*, u.display_name AS author_name FROM comments c JOIN users u ON u.id = c.author_id
+    WHERE post_id = ? AND ${NOT_BLOCKED('c.author_id')} AND (c.hidden = 0 OR c.author_id = ? OR ? = 1) ORDER BY c.id`)
+    .all(req.params.id, req.user.id, req.user.id, isStaff(req.user) ? 1 : 0));
 });
 
 app.post('/api/posts/:id/comments', auth, wrap(async (req, res) => {
@@ -336,12 +409,14 @@ app.post('/api/admin/users/:id/role', auth, (req, res) => {
 });
 
 registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, publicUser, userById });
+registerSafetyRoutes(app, { auth, staffOnly, publicUser, isMember: memberOf, isStaff });
 registerStoreRoutes(app, { auth, staffOnly, screen, isStaff });
 registerOrderRoutes(app, { auth, isStaff, screen, directMessage });
 registerDonateRoutes(app, { auth });
 registerJobRoutes(app, { auth, isStaff, screen, directMessage });
 registerHymnRoutes(app, { auth, staffOnly });
 registerBibleNoteRoutes(app, { auth, isStaff });
+registerPasswordResetRoutes(app, { wrap, sign, selfUser });
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.get(/^\/(?!api|socket\.io|media).*/, (req, res) => res.sendFile(fileURLToPath(new URL('../public/index.html', import.meta.url))));
@@ -355,9 +430,9 @@ const io = new Server(server);
 
 io.use((socket, next) => {
   try {
-    const { uid } = jwt.verify(socket.handshake.auth?.token, JWT_SECRET);
+    const { uid, iat } = jwt.verify(socket.handshake.auth?.token, JWT_SECRET);
     socket.user = userById(uid);
-    return socket.user ? next() : next(new Error('unauthorised'));
+    return socket.user && iat >= (socket.user.pw_changed_at || 0) ? next() : next(new Error('unauthorised'));
   } catch {
     next(new Error('unauthorised'));
   }

@@ -97,6 +97,19 @@ Run the tests with `npm test`.
 
 Otherwise: it's a single Node.js server with an SQLite database file, so any host with a persistent disk works: Render, Railway or Fly.io (attach a volume), or a small VPS. A `Dockerfile` is included and stores the database in `/data`. Set `JWT_SECRET` and `ADMIN_PASSWORD`, and set `ANTHROPIC_API_KEY` if you want the AI filter. HTTPS is required for "Install app" and notifications, and these hosts provide it.
 
+## Password reset emails
+
+Members can add an email address (at sign-up or on their profile, never shown to others) and use
+**Forgot password?** on the sign-in screen. The app emails a link that works once, for 1 hour;
+using it signs the account out everywhere else. To send the emails, add ONE free service's key to
+`/etc/gospel-banker.env` on the server and restart (`sudo systemctl restart gospel-banker`):
+
+- `RESEND_API_KEY=re_...` (resend.com, free 3,000 emails a month), or
+- `BREVO_API_KEY=xkeysib-...` (brevo.com, free 300 emails a day)
+- `MAIL_FROM=The Gospel Banker <no-reply@gospelbanker.org>` (the domain must be verified with that service)
+
+Without a key, the app still works but reset emails are only written to the server log.
+
 ## How it's built
 
 - `server/index.js`: Express REST API plus Socket.IO for real-time chat
@@ -123,3 +136,13 @@ Otherwise: it's a single Node.js server with an SQLite database file, so any hos
 - **SDA Hymnal, English** (`public/hymnal/en.json`): numbers, titles and sections of all 695 hymns in the 1985 *Seventh-day Adventist Hymnal*. That hymnal is copyrighted, so **words are only included for hymns whose texts are in the public domain** (228 of them); the rest show the number and title only. Built with `scripts/build-hymnal.py`.
 - **Sheet music** (`public/hymnal/scores/*.abc`): 104 public-domain SATB scores from the [Open Hymnal Project](https://github.com/mzealey/openhymnal), drawn in the app with [abcjs](https://abcjs.net) (MIT, vendored in `public/vendor/`). The tune may differ from the one printed in the SDA Hymnal; the app says so and names the tune.
 - **Other languages**: translated SDA hymnals (Nyimbo za Kristo, Himnario Adventista, Hymnes et Louanges and others) are under copyright, so none are bundled. Moderators add hymns per language in the app (number, title, English hymn number, words, optional score picture or PDF) and must record the public-domain basis or the publisher's permission in "Source and permission".
+
+## Google Play app (android/)
+
+`android/` is a Trusted Web Activity: a small Android app that opens the live site full screen, made with Bubblewrap.
+GitHub builds it on every change under `android/` (workflow "Build Android app"); download `gospel-banker.aab` from the run's Artifacts.
+It needs the repository secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` (the upload key is never committed).
+
+- The site address is `hostName` in `android/app/build.gradle`. If the domain changes, change it there, raise `versionCode`, and upload the new .aab.
+- `public/.well-known/assetlinks.json` must list the SHA-256 of the upload key **and** of Google Play's app-signing key (Play Console > Setup > App signing), or the app shows a browser bar.
+- Privacy policy: `/privacy`. Account deletion: Profile > Delete my account, or `/delete-account`.
