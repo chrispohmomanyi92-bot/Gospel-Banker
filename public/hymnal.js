@@ -147,11 +147,63 @@ async function renderHymn(view, langs, lang, number) {
     tabs.forEach((x) => x.classList.toggle('active', x === a));
     const music = a.dataset.tab === 'music';
     $('#hymnWords').hidden = music; $('#hymnMusic').hidden = !music;
-    if (music && !$('#hymnMusic').dataset.done) showMusic($('#hymnMusic'), h, lang, number);
+    if (music && !$('#hymnMusic').dataset.done) showMusic($("#hymnMusic"), h, lang, number, info);
   }));
   if (new URLSearchParams(location.hash.split('?')[1] || '').get('music')) tabs[1].click();
   const edit = $('#editHymn');
   if (edit) edit.onclick = () => hymnDialog(lang, info, h);
+}
+
+// Sheet music in the hymn's own language: the English Open Hymnal score is re-labelled with
+// the translated words, syllable by syllable, when every syllable has a note (Swahili only for now,
+// whose syllables are regular). Otherwise the tune is shown without the English words.
+const V = 'aeiou';
+function swSyl(word) {
+  const w = word.replace(/[’']/g, ''); const out = []; let cur = '';
+  for (let i = 0; i < w.length; i++) {
+    const c = w[i], lc = c.toLowerCase(); cur += c;
+    if (V.includes(lc)) { out.push(cur); cur = ''; continue; }
+    if (!/[a-z]/i.test(c)) continue;
+    const nx = (w[i + 1] || '').toLowerCase();
+    if (lc === 'm' && cur.replace(/[^a-z]/ig, '').length === 1 && nx && /[a-z]/.test(nx) && !V.includes(nx) && !'bvwy'.includes(nx)) { out.push(cur); cur = ''; }
+  }
+  if (cur) { if (out.length) out[out.length - 1] += cur; else out.push(cur); }
+  return out;
+}
+const words = (t) => t.split(/\s+/).filter((w) => /[a-z]/i.test(w));
+const swStream = (text) => words(text).flatMap((w) => { const s = swSyl(w); return s.map((x, i) => x + (i < s.length - 1 ? '-' : '')); });
+const slotsOf = (wline) => wline.replace(/^w:/, '').replace(/\d+\.~?/, ' ').split(/\s+/).filter((t) => t && t !== '|')
+  .flatMap((t) => t.split(/(?<=-)(?=.)/)).length;
+// Returns ABC text with the English words replaced by the given verses (or no words), and how many verses fitted.
+function refitWords(abc, verses, refrain) {
+  const lines = abc.split('\n');
+  const blocks = []; // {at: index of S1V1 line, wIdx: [indexes of following w: lines]}
+  lines.forEach((l, i) => {
+    if (/^\[V:\s*S1V1\]/.test(l)) { const w = []; let j = i + 1; while (lines[j]?.startsWith('w:')) w.push(j++); blocks.push({ at: i, w }); }
+  });
+  const sizes = blocks.map((b) => (b.w.length ? slotsOf(lines[b.w[0]]) : 0));
+  const total = sizes.reduce((a, b) => a + b, 0);
+  const streams = verses.map((v) => swStream(v + (refrain ? '\n' + refrain : '')));
+  const fits = streams.map((s, k) => ({ k, s })).filter(({ s }) => total && (s.length === total || s.length === total - 1));
+  const drop = new Set(lines.map((l, i) => (/^[wW]:/.test(l) ? i : -1)).filter((i) => i >= 0));
+  const insert = new Map();
+  blocks.forEach((b, bi) => {
+    if (!b.w.length) return;
+    const start = sizes.slice(0, bi).reduce((a, c) => a + c, 0);
+    const shared = b.w.length === 1; // a refrain line sung once
+    const out = [];
+    fits.forEach(({ k, s }, fi) => {
+      if (shared && fi > 0) return;
+      const part = s.slice(start, start + sizes[bi]).map((x) => x.replace(/[\\\-~*_|]/g, (m) => (m === '-' ? '-' : '')));
+      while (part.length < sizes[bi]) part.push('*');
+      if (bi === 0 || (bi > 0 && start === 0)) part[0] = `${k + 1}.~${part[0]}`;
+      out.push('w: ' + part.join(' ').replace(/- /g, '- '));
+    });
+    insert.set(b.at, out);
+  });
+  const res = [];
+  lines.forEach((l, i) => { if (drop.has(i)) return; res.push(l); if (insert.has(i)) res.push(...insert.get(i)); });
+  return { abc: res.join('\n'), fitted: fits.map((f) => f.k + 1), total, counts: streams.map((s) => s.length) };
 }
 
 let abcjsLoading = null;
@@ -167,7 +219,7 @@ function loadAbcjs() {
   return abcjsLoading;
 }
 
-async function showMusic(box, h, lang, number) {
+async function showMusic(box, h, lang, number, info) {
   box.dataset.done = '1';
   const hymnary = `https://hymnary.org/search?qu=${encodeURIComponent(`${h.english_title || h.title}`)}`;
   const parts = [];
@@ -176,7 +228,7 @@ async function showMusic(box, h, lang, number) {
       ? `<div class="card"><b>Sheet music (PDF)</b><div class="muted small" style="margin:4px 0 10px">Added for this ${esc(lang === 'en' ? '' : 'language’s ')}hymn.</div><a class="btn" style="text-decoration:none" href="${h.score_url}" target="_blank" rel="noopener">Open sheet music ↗</a></div>`
       : `<a href="${h.score_url}" target="_blank" rel="noopener"><img class="score-img" src="${h.score_url}" alt="Sheet music for ${esc(h.title)}"></a>`);
   }
-  if (h.abc) parts.push(`<div class="score-note muted small">${lang === 'en' ? '' : `Music from English #${h.english_number}. `}Public-domain setting${h.tune && h.tune !== 'score' ? `, tune “${esc(h.tune)}”` : ''}, from the Open Hymnal Project. Your hymnal may use a different tune or key.</div>
+  if (h.abc) parts.push(`<div class="score-note muted small">${lang === 'en' ? '' : `<div class="fit-note"></div>Tune from <a href="#/hymnal/en/${h.english_number}">English #${h.english_number}</a>. `}Public-domain setting${h.tune && h.tune !== 'score' ? `, tune “${esc(h.tune)}”` : ''}, from the Open Hymnal Project. Your hymnal may use a different tune or key.</div>
     <div class="score-actions"><button class="btn ghost small" data-zoom="-1">A−</button><button class="btn ghost small" data-zoom="1">A+</button></div>
     <div class="score" id="score"><div class="empty">Drawing the music…</div></div>`);
   if (!parts.length) parts.push(`<div class="empty small-empty"><b>No sheet music here yet</b><p>We only show scores that are in the public domain or shared with permission.${isStaff() ? ' You can upload a score with “Edit”.' : ''}</p>
@@ -186,8 +238,18 @@ async function showMusic(box, h, lang, number) {
   try {
     const [ABCJS, raw] = await Promise.all([loadAbcjs(), fetch(h.abc).then((r) => { if (!r.ok) throw new Error('Could not load the music.'); return r.text(); })]);
     // Credits are shown above the score instead of inside it, where they get cut off on phones.
-    const credits = [...raw.matchAll(/^C:\s*(.+)$/gm)].map((m) => m[1].trim()).filter((c) => !/^copyright/i.test(c));
-    const text = raw.replace(/^[CS]:.*\n/gm, '');
+    const credits = [...raw.matchAll(/^C:\s*(.+)$/gm)].map((m) => m[1].trim()).filter((c) => !/^copyright/i.test(c) && (lang === 'en' || !/^words/i.test(c)));
+    let text = raw.replace(/^[CS]:.*\n/gm, '');
+    if (lang !== 'en') {
+      text = text.replace(/^T:.*$/m, `T: ${h.title.replace(/[\\%]/g, '')}`);
+      const r = lang === 'sw' && h.verses.length ? refitWords(text, h.verses, h.refrain) : null;
+      const fitted = r?.fitted || [];
+      text = r ? r.abc : text.replace(/^[wW]:.*\n/gm, '');
+      const name = esc(info?.name || 'These');
+      $('.fit-note', box).innerHTML = fitted.length
+        ? `<b>${name} words set under the notes</b>${fitted.length < h.verses.length ? ` (verse${fitted.length > 1 ? 's' : ''} ${fitted.join(', ')}; the other verses don't fit this tune note for note, so read them in Words)` : ''}. Placed automatically by syllable, so check the timing against your hymnal.<br>`
+        : `<b>Tune only.</b> The ${name} words don't fit this English setting note for note, so they aren't printed under the music. Read them in Words${isStaff() ? ', or upload a scan of the Swahili score with “Edit”' : ''}.<br>`;
+    }
     if (credits.length) $('.score-note', box).insertAdjacentHTML('beforeend', `<div class="credits">${credits.map(esc).join('<br>')}</div>`);
     let scale = window.innerWidth < 600 ? 0.9 : 1.15;
     const draw = () => ABCJS.renderAbc('score', text, { responsive: 'resize', scale, staffwidth: Math.max(320, Math.min(760, box.clientWidth - 24)), add_classes: true, paddingleft: 4, paddingright: 4 });
