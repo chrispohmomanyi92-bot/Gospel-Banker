@@ -59,8 +59,10 @@ function renderAuth(mode = 'login') {
       <div class="muted small">Chat, share and grow together in faith</div></div>
     ${location.hash.startsWith('#/jobs/') ? `<div class="auth-note">💼 ${reg ? 'Create your free account to apply. Your CV details are saved, so the next job takes one tap.' : 'Sign in or create a free account to apply for this job.'}</div>` : ''}
     ${reg ? `<label class="field"><span>Full name</span><input type="text" name="display_name" required></label>` : ''}
-    <label class="field"><span>Username</span><input type="text" name="username" autocomplete="username" required></label>
+    <label class="field"><span>${reg ? 'Username' : 'Username or email'}</span><input type="text" name="username" autocomplete="username" autocapitalize="none" required></label>
+    ${reg ? `<label class="field"><span>Email (recommended, so you can reset a forgotten password)</span><input type="email" name="email" autocomplete="email" autocapitalize="none"></label>` : ''}
     <label class="field"><span>Password</span><input type="password" name="password" autocomplete="${reg ? 'new-password' : 'current-password'}" required minlength="${reg ? 8 : 1}"></label>
+    ${reg ? '' : `<div class="forgot"><button type="button" id="forgotBtn">Forgot password?</button></div>`}
     ${reg ? `<label class="field"><span>Home church (optional)</span><input type="text" name="church"></label>
              <label class="field"><span>Headline (optional), e.g. "Teacher · Pathfinder leader"</span><input type="text" name="headline"></label>` : ''}
     <button class="btn gold" style="width:100%">${reg ? 'Create account' : 'Sign in'}</button>
@@ -68,6 +70,7 @@ function renderAuth(mode = 'login') {
     <div class="small muted" style="text-align:center;margin-top:10px">${reg ? 'By creating an account you agree to our ' : ''}<a href="/privacy" target="_blank" rel="noopener">Privacy policy</a></div>
   </form></div>`;
   $('#switchMode').onclick = () => renderAuth(reg ? 'login' : 'register');
+  if (!reg) $('#forgotBtn').onclick = renderForgot;
   $('#authForm').onsubmit = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
@@ -75,6 +78,60 @@ function renderAuth(mode = 'login') {
       const { token, user } = await api(reg ? '/auth/register' : '/auth/login', { method: 'POST', body });
       state.token = token; state.user = user;
       localStorage.setItem('gb_token', token);
+      boot();
+    } catch (err) { toast(err.message, true); }
+  };
+}
+
+const authShell = (inner) => `<div class="auth"><form class="card" id="authForm">
+    <div class="brand"><img src="/icon.svg" alt=""><h2>The Gospel Banker</h2></div>${inner}</form></div>`;
+
+function renderForgot() {
+  $('#app').innerHTML = authShell(`<h3>Forgot your password?</h3>
+    <p class="small muted">Type your username or the email address on your account. We will email you a link to choose a new password.</p>
+    <label class="field"><span>Username or email</span><input type="text" name="login" autocomplete="username" autocapitalize="none" required></label>
+    <button class="btn gold" style="width:100%">Email me a reset link</button>
+    <div class="switch"><button type="button" id="backBtn">← Back to sign in</button></div>`);
+  $('#backBtn').onclick = () => renderAuth('login');
+  $('#authForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $('button.btn', e.target); btn.disabled = true;
+    try {
+      const r = await api('/auth/forgot', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
+      $('#app').innerHTML = authShell(`<h3>Check your email ✉️</h3><p>${esc(r.message)}</p>
+        <p class="small muted">The link works once, for 1 hour. No email on your account? Ask a church admin or moderator in the app to help you.</p>
+        <div class="switch"><button type="button" id="backBtn">← Back to sign in</button></div>`);
+      $('#backBtn').onclick = () => renderAuth('login');
+    } catch (err) { btn.disabled = false; toast(err.message, true); }
+  };
+}
+
+async function renderReset(token) {
+  let username;
+  try { ({ username } = await api('/auth/reset/' + encodeURIComponent(token))); }
+  catch (err) {
+    $('#app').innerHTML = authShell(`<h3>Link not working</h3><p>${esc(err.message)}</p>
+      <button type="button" class="btn gold" style="width:100%" id="againBtn">Get a new link</button>
+      <div class="switch"><button type="button" id="backBtn">← Back to sign in</button></div>`);
+    $('#againBtn').onclick = () => { history.replaceState(null, '', '/'); renderForgot(); };
+    $('#backBtn').onclick = () => { history.replaceState(null, '', '/'); renderAuth('login'); };
+    return;
+  }
+  $('#app').innerHTML = authShell(`<h3>Choose a new password</h3>
+    <p class="small muted">For @${esc(username)}</p>
+    <label class="field"><span>New password (at least 8 characters)</span><input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+    <label class="field"><span>Type it again</span><input type="password" name="again" autocomplete="new-password" minlength="8" required></label>
+    <button class="btn gold" style="width:100%">Save new password</button>`);
+  $('#authForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const { password, again } = Object.fromEntries(new FormData(e.target));
+    if (password !== again) return toast('The two passwords are not the same.', true);
+    try {
+      const r = await api('/auth/reset', { method: 'POST', body: { token, password } });
+      state.token = r.token; state.user = r.user;
+      localStorage.setItem('gb_token', r.token);
+      history.replaceState(null, '', '/');
+      toast('Password changed. You are signed in.');
       boot();
     } catch (err) { toast(err.message, true); }
   };
@@ -122,7 +179,7 @@ function updateUnread() {
 }
 
 async function route() {
-  if (!state.user) return;
+  if (!state.user || location.hash.startsWith('#/reset/')) return;
   const [, rawTab = 'feed', ...rest] = location.hash.split('/');
   const tab = rawTab.split('?')[0];
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === ({ orders: 'stores', jobs: 'library', bible: 'feed', hymnal: 'feed' }[tab] || tab)));
@@ -758,6 +815,8 @@ async function renderProfile(view, userId) {
     <label class="field"><span>Name</span><input type="text" name="display_name" value="${esc(u.display_name)}" required></label>
     <label class="field"><span>Headline (profession or ministry)</span><input type="text" name="headline" value="${esc(u.headline)}"></label>
     <label class="field"><span>Home church</span><input type="text" name="church" value="${esc(u.church)}"></label>
+    <label class="field"><span>Email (private, only used to reset your password)</span><input type="email" name="email" value="${esc(u.email || '')}" autocomplete="email" autocapitalize="none" placeholder="you@example.com"></label>
+    ${u.email ? '' : '<div class="auth-note">✉️ Add your email so you can reset your password if you ever forget it.</div>'}
     <label class="field"><span>About you</span><textarea name="bio">${esc(u.bio)}</textarea></label>
     <div class="profile-actions"><button class="btn">Save</button><a class="btn ghost" href="#/videos/channel/${u.id}">🎬 My channel</a><a class="btn ghost" href="#/stores/mine">🛍️ My stores</a><a class="btn ghost" href="#/jobs/cv">📄 My CV & job applications</a></div>
     <button type="button" class="btn ghost signout" id="logoutBtn">↪ Sign out</button></form>
@@ -770,7 +829,7 @@ async function renderProfile(view, userId) {
   fillBlocked(); wireBlockedList($('#blockedSlot'), fillBlocked);
   $('#profileForm').onsubmit = async (e) => {
     e.preventDefault();
-    try { const r = await api('/me', { method: 'PATCH', body: Object.fromEntries(new FormData(e.target)) }); state.user = r.user; toast('Profile saved'); }
+    try { const r = await api('/me', { method: 'PATCH', body: Object.fromEntries(new FormData(e.target)) }); state.user = r.user; localStorage.setItem('gb_user', JSON.stringify(r.user)); toast('Profile saved'); renderProfile(view); }
     catch (err) { toast(err.message, true); }
   };
 }
@@ -881,6 +940,8 @@ function connectSocket() {
 async function boot() {
   const theme = localStorage.getItem('gb_theme');
   if (theme) document.documentElement.dataset.theme = theme;
+  const reset = location.hash.match(/^#\/reset\/([\w-]+)/);
+  if (reset) { document.getElementById('giveFab')?.remove(); localStorage.removeItem('gb_token'); state.token = null; socket?.disconnect(); socket = null; return renderReset(reset[1]); }
   if (!state.token) return renderAuth();
   try {
     const me = await api('/me');
@@ -902,5 +963,7 @@ async function boot() {
   route();
 }
 
+// A reset link opened while the app is already open in this tab.
+window.addEventListener('hashchange', () => { if (location.hash.startsWith('#/reset/')) boot(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 boot();

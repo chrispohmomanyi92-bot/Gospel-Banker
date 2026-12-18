@@ -97,6 +97,19 @@ Run the tests with `npm test`.
 
 Otherwise: it's a single Node.js server with an SQLite database file, so any host with a persistent disk works: Render, Railway or Fly.io (attach a volume), or a small VPS. A `Dockerfile` is included and stores the database in `/data`. Set `JWT_SECRET` and `ADMIN_PASSWORD`, and set `ANTHROPIC_API_KEY` if you want the AI filter. HTTPS is required for "Install app" and notifications, and these hosts provide it.
 
+## Password reset emails
+
+Members can add an email address (at sign-up or on their profile, never shown to others) and use
+**Forgot password?** on the sign-in screen. The app emails a link that works once, for 1 hour;
+using it signs the account out everywhere else. To send the emails, add ONE free service's key to
+`/etc/gospel-banker.env` on the server and restart (`sudo systemctl restart gospel-banker`):
+
+- `RESEND_API_KEY=re_...` (resend.com, free 3,000 emails a month), or
+- `BREVO_API_KEY=xkeysib-...` (brevo.com, free 300 emails a day)
+- `MAIL_FROM=The Gospel Banker <no-reply@gospelbanker.org>` (the domain must be verified with that service)
+
+Without a key, the app still works but reset emails are only written to the server log.
+
 ## How it's built
 
 - `server/index.js`: Express REST API plus Socket.IO for real-time chat
