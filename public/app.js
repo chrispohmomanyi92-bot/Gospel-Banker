@@ -7,6 +7,7 @@ import { renderJobs, decorateJobCards } from './jobs.js';
 import { renderBible, lastRead, parseRef } from './bible.js';
 import { renderHymnal } from './hymnal.js';
 import { saveLibraryOffline } from './library-offline.js';
+import { membersAdminHtml, wireMembersAdmin } from './members.js';
 import { openReport, setBlocked, confirmBlock, blockedListHtml, wireBlockedList, reportsAdminHtml, handleReportClick } from './safety.js';
 const $ = (sel, el = document) => el.querySelector(sel);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -860,8 +861,8 @@ function openDeleteAccount() {
 async function renderAdmin(view) {
   const [pending, log] = await Promise.all([api('/admin/pending'), api('/admin/moderation-log')]);
   if (!state.sections.length) state.sections = await api('/sections');
-  const [reportsBlock, videosBlock, storesBlock] = await Promise.all([reportsAdminHtml(), pendingVideosHtml(), pendingStoresHtml()]);
-  view.innerHTML = `<div class="page"><h2>Moderation</h2>${reportsBlock}${videosBlock}${storesBlock}
+  const [membersBlock, reportsBlock, videosBlock, storesBlock] = await Promise.all([membersAdminHtml(), reportsAdminHtml(), pendingVideosHtml(), pendingStoresHtml()]);
+  view.innerHTML = `<div class="page"><h2>Moderation</h2>${membersBlock}${reportsBlock}${videosBlock}${storesBlock}
     <h3 style="margin-top:24px">Library suggestions waiting for review (${pending.length})</h3>
     ${pending.length ? pending.map((it) => `<div data-id="${it.id}">${itemHtml(it)}<div class="row" style="margin:-6px 0 14px"><span class="muted small" style="flex:1">Suggested by ${esc(it.submitted_by_name || 'unknown')}</span>
       <button class="btn small danger" data-s="rejected">Reject</button><button class="btn small" data-s="approved">Approve</button></div></div>`).join('') : '<div class="empty">All caught up.</div>'}
@@ -870,6 +871,7 @@ async function renderAdmin(view) {
       <tr style="text-align:left"><th style="padding:8px">When</th><th>User</th><th>Where</th><th>Action</th><th>Text</th></tr>
       ${log.map((l) => `<tr style="border-top:1px solid var(--line)"><td style="padding:8px;white-space:nowrap">${when(l.created_at)}</td><td>${esc(l.display_name)} <span class="muted">(${l.strikes} strikes)</span></td><td>${l.context}</td><td>${l.verdict}</td><td>${esc(l.original)}</td></tr>`).join('')}
     </table></div>` : '<div class="empty">No filtered messages.</div>'}</div>`;
+  wireMembersAdmin(view);
   view.onclick = async (e) => {
     if (await handleReportClick(e)) return;
     const dt = e.target.closest('button[data-dt]');
