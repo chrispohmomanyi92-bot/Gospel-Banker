@@ -1,16 +1,47 @@
-// Offline shell: cache the app files, always go to the network for /api and sockets.
-const CACHE = 'gospel-banker-v28';
-const SHELL = ['/', '/style.css', '/app.js', '/videos.js', '/offline.js', '/donate.js', '/stores.js', '/countries.js', '/orders.js', '/jobs.js', '/bible.js', '/hymnal.js', '/safety.js', '/hymnal/en.json', '/bible/kjv/books.json', '/icon.svg', '/manifest.webmanifest'];
+// Offline support.
+// - The app shell is cached on install (CACHE, replaced on every new version).
+// - The Bible, hymnal, sheet music and fonts live in LIBRARY, which is kept
+//   across app updates so they never have to be downloaded twice. The app
+//   fills it in the background (see public/library-offline.js).
+// - Other /api calls and sockets always go to the network.
+const CACHE = 'gospel-banker-v29';
+const LIBRARY = 'gospel-banker-library';
+const SHELL = ['/', '/style.css', '/app.js', '/videos.js', '/offline.js', '/library-offline.js', '/donate.js', '/stores.js', '/countries.js', '/orders.js', '/jobs.js', '/bible.js', '/hymnal.js', '/safety.js', '/hymnal/en.json', '/bible/kjv/books.json', '/icon.svg', '/manifest.webmanifest'];
+
+// Static library files: answer from the cache at once, refresh it in the background.
+const isLibraryFile = (p) => /^\/(bible|hymnal|vendor|fonts)\//.test(p);
+// Hymns that moderators add (other languages, uploaded sheet music): try the
+// network first so changes show, fall back to the saved copy when offline.
+const isLibraryData = (p) => /^\/api\/(hymnal\/languages|hymns)(\/|$)/.test(p) || p.startsWith('/media/scores/');
+
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(
-  caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
+  // Only old app-shell caches are removed: downloaded videos and the library stay.
+  caches.keys().then((keys) => Promise.all(keys.filter((k) => /^gospel-banker-v\d+$/.test(k) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
 ));
+
+const save = (name, req, res) => { if (res.ok) { const copy = res.clone(); caches.open(name).then((c) => c.put(req, copy)); } return res; };
+const fromCache = (req) => caches.match(req, { ignoreVary: true });
+
 self.addEventListener('fetch', (e) => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || /^\/(api|socket\.io|media)\//.test(url.pathname)) return;
-  e.respondWith(fetch(e.request).then((res) => {
-    const copy = res.clone();
-    caches.open(CACHE).then((c) => c.put(e.request, copy));
-    return res;
-  }).catch(() => caches.match(e.request).then((r) => r || caches.match('/'))));
+  const req = e.request;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  const p = url.pathname;
+
+  if (isLibraryFile(p)) {
+    e.respondWith(fromCache(req).then((hit) => {
+      const fresh = fetch(req).then((res) => save(LIBRARY, req, res));
+      if (hit) { e.waitUntil(fresh.catch(() => {})); return hit; }
+      return fresh;
+    }));
+    return;
+  }
+  if (isLibraryData(p)) {
+    e.respondWith(fetch(req).then((res) => save(LIBRARY, req, res)).catch(() => fromCache(req).then((hit) => hit || Response.error())));
+    return;
+  }
+  if (/^\/(api|socket\.io|media)\//.test(p)) return;
+
+  e.respondWith(fetch(req).then((res) => save(CACHE, req, res)).catch(() => fromCache(req).then((r) => r || caches.match('/'))));
 });

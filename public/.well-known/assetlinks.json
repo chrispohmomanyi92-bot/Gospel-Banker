@@ -1,10 +1,13 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "com.gospelbanker.app",
       "sha256_cert_fingerprints": [
+        "3D:7F:CB:42:31:97:C6:50:93:D5:5C:00:8A:F9:D9:96:B1:E8:A4:64:5F:B5:25:41:4F:C8:47:A4:34:CB:B5:44",
         "05:FB:44:E7:76:0A:74:03:22:19:7A:A2:87:83:80:2D:A9:8F:87:40:0A:01:B4:C5:BA:90:A5:9A:2D:2C:C7:D4"
       ]
     }
