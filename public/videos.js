@@ -3,6 +3,7 @@
 import { api, esc, initials, toast, linkify, state } from './app.js';
 import { offlineSupported, listDownloads, isDownloaded, downloading, downloadVideo, removeDownload, offlineUrl, fmtSize } from './offline.js';
 import { storeCardHtml } from './stores.js';
+import { openReport } from './safety.js';
 import { countryOptions, countryLabel, flag } from './countries.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -455,6 +456,7 @@ async function renderWatch(view, id) {
         ${offlineSupported() && v.status === 'approved' && v.kind !== 'file' ? `<button class="btn small ghost" id="dlBtn"></button>` : ''}
         ${mine ? '' : `<button class="btn small ghost" id="dmBtn">✉️ Message</button>`}
         ${mine || staff ? `<button class="btn small ghost" id="delBtn">🗑️</button>` : ''}
+        ${mine ? '' : `<button class="btn small ghost" id="reportBtn" title="Report this upload">⚑ Report</button>`}
       </div>
       <div class="card" style="margin-top:12px"><div class="small"><b id="viewCount">${fmtViews(v.views, v.kind)}</b> · ${ago(v.created_at)}</div>
         <div class="vtopics" id="vTopics">${topicChipsHtml(v)}${mine || staff ? `<button class="chip" id="editTopics" type="button">✏️ Edit topics</button>` : ''}</div>
@@ -528,6 +530,12 @@ async function renderWatch(view, id) {
     const { id: cid } = await api('/conversations', { method: 'POST', body: { user_ids: [v.uploader_id] } });
     location.hash = '#/chats/' + cid;
   };
+  const rpt = $('#reportBtn');
+  if (rpt) rpt.onclick = () => openReport('video', Number(id), { id: v.uploader_id, name: v.channel_name });
+  $('#vComments').onclick = (e) => {
+    const b = e.target.closest('[data-rc]');
+    if (b) openReport('video_comment', Number(b.dataset.rc), { id: Number(b.dataset.author), name: b.dataset.name });
+  };
   const del = $('#delBtn');
   if (del) del.onclick = async () => {
     if (!confirm(`Delete this ${what} permanently?`)) return;
@@ -557,7 +565,8 @@ async function renderWatch(view, id) {
   const loadComments = async () => {
     const list = await api(`/videos/${id}/comments`);
     $('#vComments').innerHTML = list.length ? list.map((c) => `<div class="row" style="align-items:flex-start;margin-bottom:12px"><div class="avatar sm">${esc(initials(c.author_name))}</div>
-      <div><b class="small">${esc(c.author_name)}</b> <span class="muted small">${ago(c.created_at)}</span><div>${linkify(c.body)}</div></div></div>`).join('') : '<div class="muted small">No comments yet. Be the first to encourage them.</div>';
+      <div><b class="small">${esc(c.author_name)}</b> <span class="muted small">${ago(c.created_at)}</span>${c.author_id === state.user.id ? ''
+        : ` <button type="button" class="linkbtn report-link" data-rc="${c.id}" data-author="${c.author_id}" data-name="${esc(c.author_name)}">Report</button>`}<div>${linkify(c.body)}</div></div></div>`).join('') : '<div class="muted small">No comments yet. Be the first to encourage them.</div>';
   };
   $('#vComment').onsubmit = async (e) => {
     e.preventDefault();
