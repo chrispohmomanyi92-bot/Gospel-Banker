@@ -1,8 +1,7 @@
 // Ellen G. White comments on Bible verses, shown beside the KJV reader.
-// The EGW Bible Commentary is copyrighted by the Ellen G. White Estate, so only short
-// excerpts with their reference are bundled (fair use), plus full comments the owner has
-// permission to use (server/seed/egw-bc-vol*.json). Moderators can add more comments in
-// the app; each one needs a source, and longer text needs permission.
+// The EGW Bible Commentary is copyrighted by the Ellen G. White Estate; the bundled comments
+// (server/seed/egw-bc-vol*.json) are used with the owner's permission. Moderators can add more
+// comments in the app; each one needs a source, and longer text needs permission.
 import { readFileSync } from 'node:fs';
 import { db } from './db.js';
 import { addColumn } from './videos.js';
@@ -27,16 +26,11 @@ CREATE INDEX IF NOT EXISTS idx_bible_notes ON bible_notes(book, chapter, verse_f
 // A reader's own note: only that reader sees it. NULL = shared with everyone (added by an admin).
 addColumn('bible_notes', 'private_to', 'INTEGER REFERENCES users(id)');
 
-const JOHN_1 = 'https://text.egwwritings.org/read/94.631';
-// Short excerpts that come with the app: { book, chapter, verse_from, verse_to, ... }.
-export const STARTER_NOTES = [
-  { book: 43, chapter: 1, verse_from: 1, verse_to: 3, title: 'The Eternity of Christ', text: 'If Christ made all things, He existed before all things.', source: 'SDA Bible Commentary, vol. 5, p. 1126.4', link: JOHN_1 },
-  { book: 43, chapter: 1, verse_from: 1, verse_to: 3, title: 'Divine-Human Saviour', text: 'The apostle would call our attention from ourselves to the Author of our salvation.', source: 'SDA Bible Commentary, vol. 5, p. 1126.7', link: JOHN_1 },
-  { book: 43, chapter: 1, verse_from: 14, verse_to: 14, title: 'The Incarnation an Unfathomable Mystery', text: 'In contemplating the incarnation of Christ in humanity, we stand baffled before an unfathomable mystery…', source: 'SDA Bible Commentary, vol. 5, p. 1130.5', link: JOHN_1 },
-  { book: 43, chapter: 1, verse_from: 18, verse_to: 18, title: 'Manifestation of the Father', text: 'What speech is to thought, so is Christ to the invisible Father.', source: 'SDA Bible Commentary, vol. 5, p. 1131.6', link: JOHN_1 },
-];
-// Full EGW comments from SDA Bible Commentary vol. 1 (Genesis–Deuteronomy), used with permission.
-for (const file of ['./seed/egw-bc-vol1.json']) {
+// Full EGW comments from SDA Bible Commentary vols. 1-7 (EGW sections, Genesis to Revelation),
+// used with the owner's permission: { book, chapter, verse_from, verse_to, title, text, source }.
+export const STARTER_NOTES = [];
+for (let vol = 1; vol <= 7; vol++) {
+  const file = `./seed/egw-bc-vol${vol}.json`;
   try { STARTER_NOTES.push(...JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'))); } catch (e) { console.warn('EGW commentary seed not loaded:', file, e.message); }
 }
 STARTER_NOTES.forEach((n, i) => Object.assign(n, { id: `s${i + 1}`, starter: true, link: n.link || '' }));
