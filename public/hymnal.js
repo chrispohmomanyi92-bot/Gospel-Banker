@@ -56,7 +56,11 @@ export async function renderHymnal(view, args) {
 
 async function renderList(view, langs, lang) {
   const info = langs.find((l) => l.code === lang);
-  const list = lang === 'en' ? await englishList() : await api('/hymns?lang=' + lang);
+  const list = lang === 'en' ? await englishList() : await api('/hymns?lang=' + lang).catch((err) => {
+    // Offline and this language's list was never saved (e.g. a language with no hymns yet): show it empty.
+    if (err instanceof TypeError || !navigator.onLine) return [];
+    throw err;
+  });
   const sectionOf = (n) => english.sections.find((s) => n >= s.first && n <= s.last)?.title || '';
   view.innerHTML = `<div class="page narrow hymnal">
     <a href="#/feed" class="muted small" style="text-decoration:none">← Home</a>

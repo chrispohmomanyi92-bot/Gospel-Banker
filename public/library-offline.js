@@ -55,7 +55,8 @@ async function run() {
   // Hymns moderators added: the list for each language, then each hymn.
   const langs = await (await fetch('/api/hymnal/languages')).json();
   const data = ['/api/hymnal/languages'];
-  const lists = await Promise.all(langs.filter((l) => l.code === 'en' || l.count > 0).map(async (l) => {
+  // Every language's list is saved (empty ones too, so moderators can open them offline).
+  const lists = await Promise.all(langs.map(async (l) => {
     const url = `/api/hymns?lang=${l.code}`;
     const res = await authed(url);
     if (!res.ok) return [];
