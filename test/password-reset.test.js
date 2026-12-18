@@ -27,7 +27,7 @@ test('sign up with email, forget password, reset by emailed link once', async ()
   // Other members never see the email.
   const other = await call('/auth/register', { method: 'POST', body: { username: 'boaz_k', password: 'password123', display_name: 'Boaz', email: 'ruth@example.com' } });
   assert.equal(other.status, 409, 'same email twice is refused');
-  const boaz = (await call('/auth/register', { method: 'POST', body: { username: 'boaz_k', password: 'password123', display_name: 'Boaz' } })).data.token;
+  const boaz = (await call('/auth/register', { method: 'POST', body: { username: 'boaz_k', password: 'password123', display_name: 'Boaz', email: 'boaz@example.com' } })).data.token;
   const seen = await call('/users/' + r.data.user.id, { token: boaz });
   assert.equal(seen.data.email, undefined);
 
@@ -62,9 +62,12 @@ test('sign up with email, forget password, reset by emailed link once', async ()
   assert.equal((await call('/auth/login', { method: 'POST', body: { username: 'ruth_m', password: 'newpassword1' } })).status, 200);
 });
 
-test('existing members add an email on their profile', async () => {
-  const t = (await call('/auth/register', { method: 'POST', body: { username: 'naomi', password: 'password123', display_name: 'Naomi' } })).data.token;
+test('email is required at sign-up and cannot be removed later', async () => {
+  const noEmail = await call('/auth/register', { method: 'POST', body: { username: 'naomi', password: 'password123', display_name: 'Naomi' } });
+  assert.equal(noEmail.status, 400, 'sign-up without email is refused');
+  const t = (await call('/auth/register', { method: 'POST', body: { username: 'naomi', password: 'password123', display_name: 'Naomi', email: 'naomi@example.com' } })).data.token;
   assert.equal((await call('/me', { token: t, method: 'PATCH', body: { email: 'not-an-email' } })).status, 400);
+  assert.equal((await call('/me', { token: t, method: 'PATCH', body: { email: '' } })).status, 400, 'cannot remove the email');
   const r = await call('/me', { token: t, method: 'PATCH', body: { email: 'naomi@example.org' } });
   assert.equal(r.data.user.email, 'naomi@example.org');
   await call('/auth/forgot', { method: 'POST', body: { login: 'naomi' } });

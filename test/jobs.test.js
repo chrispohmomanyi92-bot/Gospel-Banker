@@ -17,7 +17,7 @@ async function call(path, { token, method = 'GET', body } = {}) {
   return { status: res.status, data: await res.json() };
 }
 const login = async (username, password) => (await call('/auth/login', { method: 'POST', body: { username, password } })).data.token;
-const register = async (username) => (await call('/auth/register', { method: 'POST', body: { username, password: 'password123', display_name: 'Test ' + username } })).data.token;
+const register = async (username) => (await call('/auth/register', { method: 'POST', body: { username, password: 'password123', display_name: 'Test ' + username, email: username + '@example.com' } })).data.token;
 
 const profile = {
   full_name: 'Mary Achieng', title: 'Registered Nurse', phone: '+254 712 345 678', email: 'mary@example.com', location: 'Kisumu, Kenya',
