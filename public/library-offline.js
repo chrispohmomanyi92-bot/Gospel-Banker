@@ -23,6 +23,7 @@ const setStatus = (s) => {
 export function statusText(s = libraryStatus()) {
   if (!('caches' in window)) return '';
   if (s?.saving) return `⬇️ Saving for offline use… ${Math.round((s.done / Math.max(s.total, 1)) * 100)}%`;
+  if (s?.incomplete) return '⚠️ Partly saved. Open the app with internet to finish saving.';
   if (s?.savedAt) return '✓ Saved on this device. Works without internet.';
   return '';
 }
@@ -46,11 +47,12 @@ async function pool(items, size, fn) {
 async function run() {
   const cache = await caches.open(LIBRARY);
   navigator.storage?.persist?.().catch(() => {});
-  const files = ['/bible/kjv/books.json', '/hymnal/en.json', '/vendor/abcjs-6.7.2.min.js'];
-  const books = await (await fetch('/bible/kjv/books.json')).json();
   const english = await (await fetch('/hymnal/en.json')).json();
-  for (const b of books) files.push(`/bible/kjv/${b.id}.json`);
-  for (const h of english.hymns) if (h.s) files.push(`/hymnal/scores/en-${h.n}.abc`);
+  const books = await (await fetch('/bible/kjv/books.json')).json();
+  // Hymns first (small), then the Bible, so the hymnal is ready offline soonest.
+  const hymnFiles = ['/hymnal/en.json', '/vendor/abcjs-6.7.2.min.js'];
+  for (const h of english.hymns) if (h.s) hymnFiles.push(`/hymnal/scores/en-${h.n}.abc`);
+  const bibleFiles = ['/bible/kjv/books.json', ...books.map((b) => `/bible/kjv/${b.id}.json`)];
 
   // Hymns moderators added: the list for each language, then each hymn.
   const langs = await (await fetch('/api/hymnal/languages')).json();
@@ -65,37 +67,39 @@ async function run() {
   }));
   for (const h of lists.flat()) data.push(`/api/hymns/${h.lang}/${h.number}`);
 
-  let done = 0;
-  const total = files.length + data.length;
+  let done = 0, failed = 0;
+  const total = hymnFiles.length + data.length + bibleFiles.length;
   const tick = () => { done++; if (done % 10 === 0 || done === total) setStatus({ ...libraryStatus(), saving: true, done, total }); };
   setStatus({ ...libraryStatus(), saving: true, done, total });
+  const saveFile = async (url) => {
+    try { if (!(await cache.match(url))) await cache.add(url); } catch { failed++; }
+    tick();
+  };
 
   const scores = [];
-  await pool(files, 4, async (url) => {
-    try { if (!(await cache.match(url))) await cache.add(url); } catch {}
-    tick();
-  });
+  await pool(hymnFiles, 4, saveFile);
   await pool(data, 4, async (url) => {
     try {
       const res = await authed(url);
-      if (res.ok) {
-        await cache.put(url, res.clone());
-        const h = await res.json().catch(() => null);
-        if (h?.score_url) scores.push(h.score_url);
-      }
-    } catch {}
+      if (!res.ok) throw new Error();
+      await cache.put(url, res.clone());
+      const h = await res.json().catch(() => null);
+      if (h?.score_url) scores.push(h.score_url);
+    } catch { failed++; }
     tick();
   });
   // Sheet music pictures/PDFs that moderators uploaded.
-  await pool(scores, 3, async (url) => { try { if (!(await cache.match(url))) await cache.add(url); } catch {} });
-  setStatus({ savedAt: Date.now() });
+  await pool(scores, 3, async (url) => { try { if (!(await cache.match(url))) await cache.add(url); } catch { failed++; } });
+  await pool(bibleFiles, 4, saveFile);
+  // If anything failed (weak signal), try again next time the app opens online.
+  setStatus({ savedAt: Date.now(), incomplete: failed > 0 });
 }
 
 // Start saving (or refreshing) unless it was done recently.
 export function saveLibraryOffline({ force = false } = {}) {
   if (!('caches' in window) || !navigator.onLine || !state.token) return Promise.resolve();
   const s = libraryStatus();
-  if (!force && s?.savedAt && Date.now() - s.savedAt < REFRESH_MS) return Promise.resolve();
+  if (!force && s?.savedAt && !s.incomplete && Date.now() - s.savedAt < REFRESH_MS) return Promise.resolve();
   if (!running) {
     running = run().catch(() => setStatus({ savedAt: s?.savedAt || null })).finally(() => { running = null; });
   }
