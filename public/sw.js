@@ -4,9 +4,9 @@
 //   across app updates so they never have to be downloaded twice. The app
 //   fills it in the background (see public/library-offline.js).
 // - Other /api calls and sockets always go to the network.
-const CACHE = 'gospel-banker-v29';
+const CACHE = 'gospel-banker-v30';
 const LIBRARY = 'gospel-banker-library';
-const SHELL = ['/', '/style.css', '/app.js', '/videos.js', '/offline.js', '/library-offline.js', '/donate.js', '/stores.js', '/countries.js', '/orders.js', '/jobs.js', '/bible.js', '/hymnal.js', '/safety.js', '/hymnal/en.json', '/bible/kjv/books.json', '/icon.svg', '/manifest.webmanifest'];
+const SHELL = ['/', '/style.css', '/app.js', '/videos.js', '/offline.js', '/library-offline.js', '/donate.js', '/stores.js', '/countries.js', '/orders.js', '/jobs.js', '/bible.js', '/hymnal.js', '/safety.js', '/members.js', '/hymnal/en.json', '/bible/kjv/books.json', '/icon.svg', '/manifest.webmanifest'];
 
 // Static library files: answer from the cache at once, refresh it in the background.
 const isLibraryFile = (p) => /^\/(bible|hymnal|vendor|fonts)\//.test(p);

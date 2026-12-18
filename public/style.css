@@ -726,3 +726,16 @@ table.offenders th, table.offenders td { padding: 8px; text-align: left; border-
 
 /* "Saved on this device" line on the Bible and Hymnal pages */
 .offline-status { color: var(--ok); margin: -4px 0 10px; }
+
+/* Admin Members list on the Moderation page */
+table.members td { vertical-align: top; }
+table.members td a[href^="mailto:"] { word-break: break-all; }
+table.members select { padding: 4px 6px; font-size: .85rem; }
+@media (max-width: 640px) {
+  table.members thead { display: none; }
+  table.members, table.members tbody, table.members tr, table.members td { display: block; width: 100%; }
+  table.members tr { padding: 10px 12px; border-top: 1px solid var(--line); }
+  table.members td { border: 0; padding: 2px 0; }
+  table.members td[data-label] { display: flex; gap: 8px; }
+  table.members td[data-label]::before { content: attr(data-label); color: var(--muted, #777); font-size: .8rem; min-width: 64px; }
+}

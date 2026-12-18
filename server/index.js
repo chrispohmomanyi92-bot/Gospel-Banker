@@ -407,8 +407,26 @@ app.get('/api/admin/moderation-log', auth, staffOnly, (req, res) => {
 app.post('/api/admin/users/:id/role', auth, (req, res) => {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'Admins only.' });
   if (!['member', 'moderator', 'admin'].includes(req.body?.role)) return res.status(400).json({ error: 'Bad role' });
-  q('UPDATE users SET role = ? WHERE id = ?').run(req.body.role, req.params.id);
+  const target = userById(req.params.id);
+  if (!target) return res.status(404).json({ error: 'No such member.' });
+  if (target.role === 'admin' && req.body.role !== 'admin' && q("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get().n < 2) {
+    return res.status(400).json({ error: 'This is the only admin. Make someone else an admin first.' });
+  }
+  q('UPDATE users SET role = ? WHERE id = ?').run(req.body.role, target.id);
   res.json({ ok: true });
+});
+// Everyone who has signed up, newest first. Admins only, because it includes email addresses.
+app.get('/api/admin/members', auth, (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Admins only.' });
+  const term = String(req.query.q || '').trim().slice(0, 100);
+  const like = '%' + term.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+  const where = term ? `WHERE username LIKE ?1 ESCAPE '\\' OR display_name LIKE ?1 ESCAPE '\\' OR email LIKE ?1 ESCAPE '\\' OR church LIKE ?1 ESCAPE '\\'` : '';
+  const args = term ? [like] : [];
+  const total = q('SELECT COUNT(*) AS n FROM users').get().n;
+  const matches = q(`SELECT COUNT(*) AS n FROM users ${where}`).get(...args).n;
+  const members = q(`SELECT id, username, display_name, email, role, church, channel_country AS country, created_at, suspended_until
+    FROM users ${where} ORDER BY id DESC LIMIT 500`).all(...args).map((u) => ({ ...u, suspended_until: suspendedUntil(u) }));
+  res.json({ total, matches, members });
 });
 
 registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, publicUser, userById });
