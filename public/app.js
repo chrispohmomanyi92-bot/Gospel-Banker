@@ -6,6 +6,7 @@ import { renderOrders } from './orders.js';
 import { renderJobs, decorateJobCards } from './jobs.js';
 import { renderBible, lastRead, parseRef } from './bible.js';
 import { renderHymnal } from './hymnal.js';
+import { saveLibraryOffline } from './library-offline.js';
 import { openReport, setBlocked, confirmBlock, blockedListHtml, wireBlockedList, reportsAdminHtml, handleReportClick } from './safety.js';
 const $ = (sel, el = document) => el.querySelector(sel);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -201,7 +202,7 @@ async function route() {
   } catch (err) {
     const offline = err instanceof TypeError || !navigator.onLine;
     view.innerHTML = offline
-      ? `<div class="empty"><div style="font-size:2.4rem">📴</div><b>You're offline</b><p>Connect to the internet to see the latest. Your downloaded videos still work.</p><a class="btn gold" href="#/videos/downloads" style="text-decoration:none">⬇️ Watch downloads</a></div>`
+      ? `<div class="empty"><div style="font-size:2.4rem">📴</div><b>You're offline</b><p>Connect to the internet to see the latest. The Bible, the hymnal and your downloaded videos still work.</p><div class="row" style="gap:8px;justify-content:center;flex-wrap:wrap"><a class="btn gold" href="#/bible" style="text-decoration:none">📖 Bible</a><a class="btn gold" href="#/hymnal" style="text-decoration:none">🎵 Hymnal</a><a class="btn" href="#/videos/downloads" style="text-decoration:none">⬇️ Downloads</a></div></div>`
       : `<div class="empty">${esc(err.message)}</div>`;
   }
 }
@@ -313,7 +314,12 @@ async function renderFeed(view, kind) {
   };
   wireWordCards(view);
   loadHomeExtras();
-  await loadPosts(kind);
+  await loadPosts(kind).catch((err) => {
+    // Offline: keep the home screen (Bible, hymnal) and say why posts are missing.
+    if (!(err instanceof TypeError || !navigator.onLine)) throw err;
+    const el = $('#posts');
+    if (el) el.innerHTML = '<div class="empty">📴 You\'re offline. Posts will show when you connect again. The Bible and hymnal still work.</div>';
+  });
 }
 
 // Verse-of-the-day link at the top of the home screen.
@@ -961,7 +967,10 @@ async function boot() {
   if ('Notification' in window && Notification.permission === 'default') setTimeout(() => Notification.requestPermission().catch(() => {}), 4000);
   window.onhashchange = route;
   route();
+  // Keep the Bible and hymnal on the phone so they open without internet.
+  setTimeout(() => saveLibraryOffline(), 3000);
 }
+window.addEventListener('online', () => { if (state.user) saveLibraryOffline(); });
 
 // A reset link opened while the app is already open in this tab.
 window.addEventListener('hashchange', () => { if (location.hash.startsWith('#/reset/')) boot(); });

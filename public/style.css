@@ -723,3 +723,6 @@ table.offenders th, table.offenders td { padding: 8px; text-align: left; border-
 .auth .forgot { text-align: right; margin: -6px 0 12px; }
 .auth .forgot button { background: none; border: 0; color: var(--gold); cursor: pointer; font-size: .85rem; padding: 0; }
 .auth h3 { margin: 4px 0 8px; }
+
+/* "Saved on this device" line on the Bible and Hymnal pages */
+.offline-status { color: var(--ok); margin: -4px 0 10px; }

@@ -1,6 +1,7 @@
 // King James Version Bible reader. The text (public domain) is served as static
 // files, one per book, so chapters you have read stay available offline.
 import { api, esc, toast, state } from './app.js';
+import { mountStatus } from './library-offline.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const BASE = '/bible/kjv';
@@ -73,11 +74,13 @@ function renderIndex(view, list) {
     <a href="#/feed" class="muted small" style="text-decoration:none">← Home</a>
     <h2 style="margin:6px 0 2px">📖 Holy Bible</h2>
     <p class="muted" style="margin-top:0">King James Version</p>
+    <p class="offline-status small" id="offlineStatus" hidden></p>
     ${refForm()}
     ${last ? `<a class="card row continue" href="#/bible/${last.book}/${last.chapter}"><span style="font-size:1.5rem">🔖</span><div style="flex:1"><b>Continue reading</b><div class="muted small">${esc(last.name)} ${last.chapter}</div></div><span>›</span></a>` : ''}
     ${group('OT', 'Old Testament')}${group('NT', 'New Testament')}
     <p class="muted small">The King James Version is in the public domain.</p></div>`;
   wireRefForm(view);
+  mountStatus($('#offlineStatus', view));
 }
 
 function renderChapters(view, book) {
