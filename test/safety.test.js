@@ -99,7 +99,7 @@ test('messages can only be reported by people in that chat', async () => {
 });
 
 test('deleting an account also clears its blocks and reports', async () => {
-  const t = (await call('/auth/register', { method: 'POST', body: { username: 'leaver', password: 'password123', display_name: 'Leaver' } })).data.token;
+  const t = (await call('/auth/register', { method: 'POST', body: { username: 'leaver', password: 'password123', display_name: 'Leaver', email: 'leaver@example.com' } })).data.token;
   const uid = idOf('leaver');
   await call(`/blocks/${idOf('daniel')}`, { token: t, method: 'POST' });
   const p = (await call('/posts', { token: await login('daniel'), method: 'POST', body: { body: 'Hello' } })).data.post;
@@ -111,7 +111,7 @@ test('deleting an account also clears its blocks and reports', async () => {
 
 test('content hides itself after 3 reports (or one from a moderator) until a moderator decides', async () => {
   const daniel = await login('daniel'), grace = await login('grace'), admin = await login('admin', 'changeme123');
-  const reg = async (u) => (await call('/auth/register', { method: 'POST', body: { username: u, password: 'password123', display_name: 'Member ' + u } })).data.token;
+  const reg = async (u) => (await call('/auth/register', { method: 'POST', body: { username: u, password: 'password123', display_name: 'Member ' + u, email: u + '@example.com' } })).data.token;
   const [r1, r2, r3] = [await reg('rep1'), await reg('rep2'), await reg('rep3')];
   const post = (await call('/posts', { token: daniel, method: 'POST', body: { body: 'Questionable post' } })).data.post;
   const seen = async (t) => (await call('/posts', { token: t })).data.some((p) => p.id === post.id);

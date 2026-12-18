@@ -61,7 +61,7 @@ function renderAuth(mode = 'login') {
     ${location.hash.startsWith('#/jobs/') ? `<div class="auth-note">💼 ${reg ? 'Create your free account to apply. Your CV details are saved, so the next job takes one tap.' : 'Sign in or create a free account to apply for this job.'}</div>` : ''}
     ${reg ? `<label class="field"><span>Full name</span><input type="text" name="display_name" required></label>` : ''}
     <label class="field"><span>${reg ? 'Username' : 'Username or email'}</span><input type="text" name="username" autocomplete="username" autocapitalize="none" required></label>
-    ${reg ? `<label class="field"><span>Email (recommended, so you can reset a forgotten password)</span><input type="email" name="email" autocomplete="email" autocapitalize="none"></label>` : ''}
+    ${reg ? `<label class="field"><span>Email (private, needed to reset a forgotten password)</span><input type="email" name="email" autocomplete="email" autocapitalize="none" placeholder="you@example.com" required></label>` : ''}
     <label class="field"><span>Password</span><input type="password" name="password" autocomplete="${reg ? 'new-password' : 'current-password'}" required minlength="${reg ? 8 : 1}"></label>
     ${reg ? '' : `<div class="forgot"><button type="button" id="forgotBtn">Forgot password?</button></div>`}
     ${reg ? `<label class="field"><span>Home church (optional)</span><input type="text" name="church"></label>
@@ -821,7 +821,7 @@ async function renderProfile(view, userId) {
     <label class="field"><span>Name</span><input type="text" name="display_name" value="${esc(u.display_name)}" required></label>
     <label class="field"><span>Headline (profession or ministry)</span><input type="text" name="headline" value="${esc(u.headline)}"></label>
     <label class="field"><span>Home church</span><input type="text" name="church" value="${esc(u.church)}"></label>
-    <label class="field"><span>Email (private, only used to reset your password)</span><input type="email" name="email" value="${esc(u.email || '')}" autocomplete="email" autocapitalize="none" placeholder="you@example.com"></label>
+    <label class="field"><span>Email (private, only used to reset your password)</span><input type="email" name="email" value="${esc(u.email || '')}" autocomplete="email" autocapitalize="none" placeholder="you@example.com" required></label>
     ${u.email ? '' : '<div class="auth-note">✉️ Add your email so you can reset your password if you ever forget it.</div>'}
     <label class="field"><span>About you</span><textarea name="bio">${esc(u.bio)}</textarea></label>
     <div class="profile-actions"><button class="btn">Save</button><a class="btn ghost" href="#/videos/channel/${u.id}">🎬 My channel</a><a class="btn ghost" href="#/stores/mine">🛍️ My stores</a><a class="btn ghost" href="#/jobs/cv">📄 My CV & job applications</a></div>
@@ -943,6 +943,30 @@ function connectSocket() {
 }
 
 // ---------------- boot ----------------
+// Members who joined before email was required: ask them (at most once a day) to add one.
+function askForEmail() {
+  if (state.user?.email || !navigator.onLine) return;
+  const last = Number(localStorage.getItem('gb_email_asked') || 0);
+  if (Date.now() - last < 24 * 3600 * 1000) return;
+  localStorage.setItem('gb_email_asked', String(Date.now()));
+  const dlg = document.createElement('dialog');
+  dlg.innerHTML = `<form method="dialog" id="emailAskForm"><h3>✉️ Add your email</h3>
+    <p class="small">If you ever forget your password, we will send a reset link to this address. It stays private: other members never see it.</p>
+    <label class="field"><span>Email</span><input type="email" name="email" autocomplete="email" autocapitalize="none" placeholder="you@example.com" required></label>
+    <div class="row" style="justify-content:flex-end"><button class="btn ghost" value="later" formnovalidate>Later</button><button class="btn gold" value="save">Save</button></div></form>`;
+  document.body.appendChild(dlg); dlg.showModal();
+  dlg.querySelector('form').onsubmit = async (e) => {
+    if (e.submitter?.value !== 'save') return;
+    e.preventDefault();
+    try {
+      const r = await api('/me', { method: 'PATCH', body: { email: dlg.querySelector('[name=email]').value } });
+      state.user = r.user; localStorage.setItem('gb_user', JSON.stringify(r.user));
+      toast('Email saved. Thank you!'); dlg.close();
+    } catch (err) { toast(err.message, true); }
+  };
+  dlg.onclose = () => dlg.remove();
+}
+
 async function boot() {
   const theme = localStorage.getItem('gb_theme');
   if (theme) document.documentElement.dataset.theme = theme;
@@ -962,6 +986,7 @@ async function boot() {
   renderShell();
   if (state.suspendedUntil) document.body.insertAdjacentHTML('afterbegin', `<div class="blocked-bar suspended-bar">Your account is suspended until ${esc(state.suspendedUntil.slice(0, 16))} UTC because moderators removed content you posted. You can still read and watch, but not post, chat or upload.</div>`);
   mountDonateButton();
+  askForEmail();
   connectSocket();
   loadConvs().catch(() => {});
   if ('Notification' in window && Notification.permission === 'default') setTimeout(() => Notification.requestPermission().catch(() => {}), 4000);

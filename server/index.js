@@ -23,7 +23,7 @@ const STRIKES_BEFORE_MUTE = 3;
 const MUTE_MINUTES = 60;
 
 seedIfEmpty();
-// Email for password reset (optional; never shown to other members), and when the
+// Email for password reset (required at sign-up; never shown to other members), and when the
 // password last changed (older sign-ins stop working after a reset).
 addColumn('users', 'email', "TEXT NOT NULL DEFAULT ''");
 addColumn('users', 'pw_changed_at', 'INTEGER NOT NULL DEFAULT 0');
@@ -96,14 +96,15 @@ const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
 app.post('/api/auth/register', wrap(async (req, res) => {
   const { username, password, display_name, church = '', headline = '' } = req.body || {};
   const email = String(req.body?.email || '').trim().toLowerCase();
-  if (email && !EMAIL_RE.test(email)) return res.status(400).json({ error: 'That email address does not look right.' });
+  if (!email) return res.status(400).json({ error: 'Please enter your email address. It is needed to reset a forgotten password.' });
+  if (!EMAIL_RE.test(email)) return res.status(400).json({ error: 'That email address does not look right.' });
   if (!/^[a-zA-Z0-9_.]{3,24}$/.test(username || '')) return res.status(400).json({ error: 'Username: 3-24 letters, numbers, _ or .' });
   if ((password || '').length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
   if (!display_name?.trim()) return res.status(400).json({ error: 'Please enter your name.' });
   const nameCheck = await moderate(`${username} ${display_name} ${headline}`);
   if (nameCheck.flagged) return res.status(400).json({ error: 'Please choose a respectful name.' });
   if (q('SELECT 1 FROM users WHERE username = ?').get(username)) return res.status(409).json({ error: 'That username is taken.' });
-  if (email && q('SELECT 1 FROM users WHERE email = ?').get(email)) return res.status(409).json({ error: 'That email address is already used by another account.' });
+  if (q('SELECT 1 FROM users WHERE email = ?').get(email)) return res.status(409).json({ error: 'That email address is already used by another account.' });
   const id = q('INSERT INTO users (username, display_name, password_hash, church, headline, email) VALUES (?, ?, ?, ?, ?, ?)')
     .run(username, display_name.trim(), bcrypt.hashSync(password, 10), church.trim(), headline.trim(), email).lastInsertRowid;
   const user = userById(id);
@@ -128,6 +129,8 @@ app.patch('/api/me', auth, wrap(async (req, res) => {
   let email = null;
   if (req.body?.email !== undefined) {
     email = String(req.body.email || '').trim().toLowerCase();
+    // Email is required: you can change it, but not remove it.
+    if (!email && req.user.email) return res.status(400).json({ error: 'Your email address is needed to reset a forgotten password. You can change it, but not remove it.' });
     if (email && !EMAIL_RE.test(email)) return res.status(400).json({ error: 'That email address does not look right.' });
     if (email && q('SELECT 1 FROM users WHERE email = ? AND id != ?').get(email, req.user.id)) return res.status(409).json({ error: 'That email address is already used by another account.' });
   }

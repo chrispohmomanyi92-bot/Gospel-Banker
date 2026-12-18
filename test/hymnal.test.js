@@ -65,7 +65,7 @@ test('moderators add a translated hymn linked to its English number', async () =
 });
 
 test('members cannot add hymns', async () => {
-  const reg = await (await fetch(base + '/auth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'singer', password: 'password123', display_name: 'Singer' }) })).json();
+  const reg = await (await fetch(base + '/auth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'singer', password: 'password123', display_name: 'Singer', email: 'singer@example.com' }) })).json();
   const res = await fetch(base + '/hymns', { method: 'POST', headers: { authorization: 'Bearer ' + reg.token }, body: form({ lang: 'fr', number: 1, title: 'X', source: 's' }) });
   assert.equal(res.status, 403);
 });
@@ -108,7 +108,7 @@ test('EGW Bible comments: starter excerpts for John 1, staff can add with a sour
 
 test('a reader\'s own Bible notes are private; admin comments are shared', async () => {
   const h = (t) => ({ 'content-type': 'application/json', authorization: 'Bearer ' + t });
-  const reg = async (u) => (await (await fetch(base + '/auth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: u, password: 'password123', display_name: u }) })).json()).token;
+  const reg = async (u) => (await (await fetch(base + '/auth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: u, password: 'password123', display_name: u, email: u + '@example.com' }) })).json()).token;
   const ann = await reg('reader_ann'), ben = await reg('reader_ben');
   const admin = await login('admin', 'changeme123');
   const mine = await fetch(base + '/bible-notes', { method: 'POST', headers: h(ann), body: JSON.stringify({ book: 1, chapter: 1, verse_from: 1, text: 'My own thought', shared: true }) });
