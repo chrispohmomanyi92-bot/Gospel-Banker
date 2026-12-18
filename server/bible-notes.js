@@ -1,7 +1,9 @@
 // Ellen G. White comments on Bible verses, shown beside the KJV reader.
 // The EGW Bible Commentary is copyrighted by the Ellen G. White Estate, so only short
-// excerpts with their reference are bundled (fair use). Moderators can add more
-// comments in the app; each one needs a source, and longer text needs permission.
+// excerpts with their reference are bundled (fair use), plus full comments the owner has
+// permission to use (server/seed/egw-bc-vol*.json). Moderators can add more comments in
+// the app; each one needs a source, and longer text needs permission.
+import { readFileSync } from 'node:fs';
 import { db } from './db.js';
 import { addColumn } from './videos.js';
 
@@ -32,7 +34,12 @@ export const STARTER_NOTES = [
   { book: 43, chapter: 1, verse_from: 1, verse_to: 3, title: 'Divine-Human Saviour', text: 'The apostle would call our attention from ourselves to the Author of our salvation.', source: 'SDA Bible Commentary, vol. 5, p. 1126.7', link: JOHN_1 },
   { book: 43, chapter: 1, verse_from: 14, verse_to: 14, title: 'The Incarnation an Unfathomable Mystery', text: 'In contemplating the incarnation of Christ in humanity, we stand baffled before an unfathomable mystery…', source: 'SDA Bible Commentary, vol. 5, p. 1130.5', link: JOHN_1 },
   { book: 43, chapter: 1, verse_from: 18, verse_to: 18, title: 'Manifestation of the Father', text: 'What speech is to thought, so is Christ to the invisible Father.', source: 'SDA Bible Commentary, vol. 5, p. 1131.6', link: JOHN_1 },
-].map((n, i) => ({ id: `s${i + 1}`, starter: true, ...n }));
+];
+// Full EGW comments from SDA Bible Commentary vol. 1 (Genesis–Deuteronomy), used with permission.
+for (const file of ['./seed/egw-bc-vol1.json']) {
+  try { STARTER_NOTES.push(...JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'))); } catch (e) { console.warn('EGW commentary seed not loaded:', file, e.message); }
+}
+STARTER_NOTES.forEach((n, i) => Object.assign(n, { id: `s${i + 1}`, starter: true, link: n.link || '' }));
 
 const clean = (v, max) => String(v ?? '').replace(/\r/g, '').trim().slice(0, max);
 

@@ -118,10 +118,11 @@ test('a reader\'s own Bible notes are private; admin comments are shared', async
   await fetch(base + '/bible-notes', { method: 'POST', headers: h(admin), body: JSON.stringify({ book: 1, chapter: 1, verse_from: 2, text: 'For all', source: 'PP 44' }) });
   const forAnn = await (await fetch(base + '/bible-notes/1/1', { headers: h(ann) })).json();
   const forBen = await (await fetch(base + '/bible-notes/1/1', { headers: h(ben) })).json();
-  assert.deepEqual(forAnn.map((n) => n.text).sort(), ['For all', 'My own thought']);
-  assert.deepEqual(forBen.map((n) => n.text), ['For all']);
+  assert.deepEqual(forAnn.filter((n) => !n.starter).map((n) => n.text).sort(), ['For all', 'My own thought']);
+  assert.deepEqual(forBen.filter((n) => !n.starter).map((n) => n.text), ['For all']);
+  assert.ok(forBen.some((n) => n.starter && n.title === 'A Reservoir of Means'), 'bundled EGW vol. 1 comments are shown');
   assert.equal((await fetch(base + '/bible-notes/' + note.id, { method: 'DELETE', headers: h(ben) })).status, 404, "others cannot touch it");
-  const shared = forBen[0];
+  const shared = forBen.find((n) => !n.starter);
   assert.equal((await fetch(base + '/bible-notes/' + shared.id, { method: 'DELETE', headers: h(ann) })).status, 403, 'members cannot delete shared comments');
   assert.equal((await fetch(base + '/bible-notes/' + note.id, { method: 'DELETE', headers: h(ann) })).status, 200);
 });
