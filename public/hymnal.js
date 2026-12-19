@@ -67,6 +67,15 @@ const shownSource = (src) => String(src || '').replace(/\s*Used with permission\
 const aboutText = (lang, info) => ABOUT[lang]
   || `<p>${esc(info.native)} hymns are added by moderators who have permission from the publisher, or when the words are in the public domain. Each hymn shows its source.</p>`;
 
+function aboutDialog(lang, info) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'hymnal-about';
+  dlg.innerHTML = `<form method="dialog"><h3>ℹ️ About this hymnal</h3>${aboutText(lang, info)}
+    <div class="row"><span class="spacer"></span><button class="btn" value="ok">Close</button></div></form>`;
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg); dlg.showModal();
+}
+
 async function renderList(view, langs, lang) {
   const info = langs.find((l) => l.code === lang);
   const list = lang === 'en' ? await englishList() : await api('/hymns?lang=' + lang).catch((err) => {
@@ -78,13 +87,13 @@ async function renderList(view, langs, lang) {
   view.innerHTML = `<div class="page narrow hymnal">
     <a href="#/feed" class="muted small" style="text-decoration:none">← Home</a>
     <div class="row" style="margin:6px 0 4px;flex-wrap:wrap;gap:8px"><h2 style="flex:1;margin:0;min-width:180px">🎵 SDA Hymnal</h2>
+      <button class="btn small ghost" id="aboutHymnal" aria-haspopup="dialog">ℹ️ About</button>
       ${isStaff() ? '<button class="btn small gold" id="addHymn">+ Add hymn</button>' : ''}</div>
     <div class="hymnal-tools">${langSelect(langs, lang, 'hymnLang', { forStaff: isStaff() })}
       <input type="search" id="hymnSearch" placeholder="Number or title…" autocomplete="off" aria-label="Search hymns"></div>
-    <p class="muted small" style="margin:6px 0 4px">${lang === 'en'
+    <p class="muted small" style="margin:6px 0 12px">${lang === 'en'
       ? `${esc(english.name)}. 📝 marks hymns with words, 🎼 those with sheet music.`
       : `${esc(info.native)} hymns, each with its English hymn number and title.`}</p>
-    <details class="hymnal-about"><summary>ℹ️ About this hymnal</summary>${aboutText(lang, info)}</details>
     <p class="offline-status small" id="offlineStatus" hidden></p>
     <div id="hymnList"></div></div>`;
   mountStatus($('#offlineStatus', view));
@@ -119,6 +128,7 @@ async function renderList(view, langs, lang) {
   $('#hymnLang').onchange = (e) => { location.hash = `#/hymnal/${e.target.value}`; };
   const add = $('#addHymn');
   if (add) add.onclick = () => hymnDialog(lang, info, null);
+  $('#aboutHymnal').onclick = () => aboutDialog(lang, info);
 }
 
 async function renderHymn(view, langs, lang, number) {
