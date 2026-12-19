@@ -182,8 +182,12 @@ async function renderChapter(view, list, book, chapter) {
   view.innerHTML = `<div class="page bible-reader${on ? ' split' : ' narrow'}">
     <div class="row bible-top"><a href="#/bible" class="muted small" style="text-decoration:none">← Books</a><span class="spacer"></span>
       <button type="button" class="egw-toggle${on ? ' on' : ''}" id="egwToggle" aria-pressed="${on}">📜 EGW commentary: <b>${on ? 'On' : 'Off'}</b></button>
-      <button type="button" class="aa-btn" id="readStyle" aria-label="Reading style: font, size and colours">Aa</button>
-      <a href="#/bible/${book.id}" class="muted small" style="text-decoration:none">Chapters</a></div>
+      <button type="button" class="aa-btn" id="readStyle" aria-label="Reading style: font, size and colours">Aa</button></div>
+    <div class="bible-where" role="navigation" aria-label="Book and chapter">
+      ${prev ? `<a class="bw-step" href="#/bible/${prev[0]}/${prev[1]}" aria-label="Previous: ${esc(label(prev))}">‹</a>` : '<span class="bw-step off" aria-hidden="true">‹</span>'}
+      <button type="button" class="bw-pick" id="bookPick" aria-haspopup="dialog" aria-label="Now reading ${esc(ref)}. Choose another book or chapter">
+        <span class="bw-ico">📖</span><b>${esc(book.name)} ${chapter}</b><span class="bw-ch">of ${book.chapters}</span><span class="bw-caret">▾</span></button>
+      ${next ? `<a class="bw-step" href="#/bible/${next[0]}/${next[1]}" aria-label="Next: ${esc(label(next))}">›</a>` : '<span class="bw-step off" aria-hidden="true">›</span>'}</div>
     <div class="bible-panes">
       <div class="scripture-pane" id="scrPane">
         <h2 style="margin:6px 0 2px">${esc(ref)}</h2>
@@ -206,6 +210,7 @@ async function renderChapter(view, list, book, chapter) {
   wireRefForm(view);
   applyStyle($('.bible-reader', view), readStyle());
   $('#readStyle', view).onclick = () => styleSheet(view);
+  $('#bookPick', view).onclick = () => bookPicker(list, book, chapter);
   const scr = $('#scrPane', view);
   const bar = $('#verseBar', view);
   if (on) wireGrip(view);
@@ -275,6 +280,39 @@ async function renderChapter(view, list, book, chapter) {
   const add = $('#egwAdd', view);
   if (add) add.onclick = () => noteDialog(book, chapter, { verse_from: picked || shown || 1 }, reload);
   view.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => noteDialog(book, chapter, notes.find((n) => String(n.id) === b.dataset.edit), reload)));
+}
+
+// Book and chapter picker: pick a book, then a chapter. Opens on the books, with the current one marked.
+function bookPicker(list, book, chapter) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'sheet book-picker';
+  const go = (b, c) => { dlg.close(); location.hash = `#/bible/${b}/${c}`; };
+  const showBooks = () => {
+    const group = (t, title) => `<h4 class="bible-h">${title}</h4><div class="book-grid">${list.filter((b) => b.testament === t)
+      .map((b) => `<button type="button" data-book="${b.id}"${b.id === book.id ? ' class="on" aria-current="true"' : ''}>${esc(b.name)}</button>`).join('')}</div>`;
+    dlg.innerHTML = `<div class="sheet-head"><h3>Choose a book</h3><button class="btn small ghost" type="button" data-close>Close</button></div>
+      <p class="muted small" style="margin:0">Now reading <b>${esc(book.name)} ${chapter}</b></p>
+      ${group('OT', 'Old Testament')}${group('NT', 'New Testament')}`;
+    dlg.querySelector('[data-close]').onclick = () => dlg.close();
+    dlg.querySelectorAll('[data-book]').forEach((x) => (x.onclick = () => {
+      const b = list.find((y) => y.id === Number(x.dataset.book));
+      if (b.chapters === 1) go(b.id, 1); else showChapters(b);
+    }));
+    dlg.querySelector('.on')?.scrollIntoView({ block: 'center' });
+  };
+  const showChapters = (b) => {
+    dlg.innerHTML = `<div class="sheet-head"><button class="btn small ghost" type="button" data-back>‹ Books</button><h3>${esc(b.name)}</h3><button class="btn small ghost" type="button" data-close>Close</button></div>
+      <p class="muted small" style="margin:0 0 10px">Choose a chapter</p>
+      <div class="chapter-grid">${Array.from({ length: b.chapters }, (_, i) => `<button type="button" data-ch="${i + 1}"${b.id === book.id && i + 1 === chapter ? ' class="on" aria-current="true"' : ''}>${i + 1}</button>`).join('')}</div>`;
+    dlg.querySelector('[data-close]').onclick = () => dlg.close();
+    dlg.querySelector('[data-back]').onclick = showBooks;
+    dlg.querySelectorAll('[data-ch]').forEach((x) => (x.onclick = () => go(b.id, Number(x.dataset.ch))));
+    dlg.scrollTop = 0;
+  };
+  document.body.append(dlg); dlg.showModal();
+  showBooks();
+  dlg.onclose = () => dlg.remove();
+  dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
 }
 
 function noteDialog(book, chapter, n, done) {

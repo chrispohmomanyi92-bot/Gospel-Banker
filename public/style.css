@@ -526,6 +526,20 @@ main#view { padding-bottom: 72px; }
 .book-grid a:hover, .chapter-grid a:hover { border-color: var(--gold); }
 .chapter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; }
 .chapter-grid a { text-align: center; font-weight: 600; }
+.book-picker .book-grid button, .book-picker .chapter-grid button { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; color: var(--ink); font: inherit; font-size: .9rem; text-align: left; cursor: pointer; }
+.book-picker .chapter-grid button { text-align: center; font-weight: 600; }
+.book-picker button.on { background: var(--gold); border-color: var(--gold); color: #1a1405; font-weight: 700; }
+.book-picker .book-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.book-picker .sheet-head { gap: 8px; position: sticky; top: -16px; margin: -16px -18px 8px; padding: 16px 18px 10px; background: var(--surface); z-index: 1; border-bottom: 1px solid var(--line); }
+.book-picker .sheet-head h3 { flex: 1; text-align: center; }
+/* Current book and chapter, always visible above the text; tap to pick another */
+.bible-where { display: flex; align-items: stretch; gap: 6px; margin-top: 8px; flex: none; }
+.bw-step { flex: none; width: 40px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); text-decoration: none; font-size: 1.4rem; line-height: 1; }
+.bw-step.off { opacity: .35; }
+.bw-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 1px solid var(--gold); background: var(--gold-soft); color: var(--ink); border-radius: 12px; padding: 7px 12px; font: inherit; cursor: pointer; text-align: left; }
+.bw-pick b { font-size: 1.05rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.bw-ch { color: var(--muted); font-size: .88rem; white-space: nowrap; }
+.bw-caret { margin-left: auto; color: var(--gold); }
 .continue { text-decoration: none; color: inherit; gap: 12px; }
 .scripture { font-family: var(--read-font, Georgia, "Times New Roman", serif); font-size: var(--read-size, 1.1rem); line-height: 1.65; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; }
 .scripture .verse { margin: 0 0 6px; padding: 2px 6px; border-radius: 6px; cursor: pointer; }
