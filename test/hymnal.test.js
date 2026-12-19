@@ -90,20 +90,20 @@ test('admins add words and music to an English hymn, and add new English hymns',
   assert.equal((await link.json()).english_title, 'A New Hymn');
 });
 
-test('EGW Bible comments: starter excerpts for John 1, staff can add with a source', async () => {
+test('EGW Bible comments: bundled commentary for John 1, staff can add with a source', async () => {
   const admin = await login('admin', 'changeme123');
   const h = (t) => ({ 'content-type': 'application/json', authorization: 'Bearer ' + t });
   const john1 = await (await fetch(base + '/bible-notes/43/1', { headers: h(admin) })).json();
   assert.ok(john1.length >= 3);
   assert.equal(john1[0].verse_from, 1);
-  assert.ok(john1.every((n) => n.source && n.text.length < 200), 'only short excerpts are bundled');
+  assert.ok(john1.every((n) => n.starter && /^SDA Bible Commentary, vol\. 5, p\. \d+/.test(n.source)), 'bundled comments carry their source');
   const bad = await fetch(base + '/bible-notes', { method: 'POST', headers: h(admin), body: JSON.stringify({ book: 43, chapter: 3, verse_from: 16, text: 'x' }) });
   assert.equal(bad.status, 400, 'a source is required');
   const ok = await fetch(base + '/bible-notes', { method: 'POST', headers: h(admin), body: JSON.stringify({ book: 43, chapter: 3, verse_from: 16, text: 'A comment', source: 'DA 175' }) });
   assert.equal(ok.status, 200);
   const john3 = await (await fetch(base + '/bible-notes/43/3', { headers: h(admin) })).json();
-  assert.equal(john3.length, 1);
-  assert.equal(john3[0].verse_to, 16);
+  assert.equal(john3.filter((n) => !n.starter).length, 1);
+  assert.equal(john3.find((n) => !n.starter).verse_to, 16);
 });
 
 test('a reader\'s own Bible notes are private; admin comments are shared', async () => {
@@ -118,10 +118,11 @@ test('a reader\'s own Bible notes are private; admin comments are shared', async
   await fetch(base + '/bible-notes', { method: 'POST', headers: h(admin), body: JSON.stringify({ book: 1, chapter: 1, verse_from: 2, text: 'For all', source: 'PP 44' }) });
   const forAnn = await (await fetch(base + '/bible-notes/1/1', { headers: h(ann) })).json();
   const forBen = await (await fetch(base + '/bible-notes/1/1', { headers: h(ben) })).json();
-  assert.deepEqual(forAnn.map((n) => n.text).sort(), ['For all', 'My own thought']);
-  assert.deepEqual(forBen.map((n) => n.text), ['For all']);
+  assert.deepEqual(forAnn.filter((n) => !n.starter).map((n) => n.text).sort(), ['For all', 'My own thought']);
+  assert.deepEqual(forBen.filter((n) => !n.starter).map((n) => n.text), ['For all']);
+  assert.ok(forBen.some((n) => n.starter && n.title === 'A Reservoir of Means'), 'bundled EGW vol. 1 comments are shown');
   assert.equal((await fetch(base + '/bible-notes/' + note.id, { method: 'DELETE', headers: h(ben) })).status, 404, "others cannot touch it");
-  const shared = forBen[0];
+  const shared = forBen.find((n) => !n.starter);
   assert.equal((await fetch(base + '/bible-notes/' + shared.id, { method: 'DELETE', headers: h(ann) })).status, 403, 'members cannot delete shared comments');
   assert.equal((await fetch(base + '/bible-notes/' + note.id, { method: 'DELETE', headers: h(ann) })).status, 200);
 });
