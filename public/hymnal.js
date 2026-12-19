@@ -54,6 +54,19 @@ export async function renderHymnal(view, args) {
   return renderList(view, langs, lang);
 }
 
+// One note for the whole hymnal, so each hymn doesn't repeat its permission line.
+const ABOUT = {
+  en: `<p>Numbers and titles follow the <b>Seventh-day Adventist Hymnal (1985)</b>.</p>
+    <p>Words of hymns in the public domain are free to share. All other hymn words are <b>used with permission</b>.</p>
+    <p>Sheet music is from the public-domain Open Hymnal Project, so the tune or key may differ from the one in your hymnal.</p>`,
+  sw: `<p>These hymns are from <b>Nyimbo za Kristo</b>, each linked to its matching English hymn number.</p>
+    <p>The words are <b>used with permission</b>.</p>`,
+};
+// The About note says "used with permission" once, so it's left off each hymn's source line.
+const shownSource = (src) => String(src || '').replace(/\s*Used with permission\.?\s*$/i, '').trim();
+const aboutText = (lang, info) => ABOUT[lang]
+  || `<p>${esc(info.native)} hymns are added by moderators who have permission from the publisher, or when the words are in the public domain. Each hymn shows its source.</p>`;
+
 async function renderList(view, langs, lang) {
   const info = langs.find((l) => l.code === lang);
   const list = lang === 'en' ? await englishList() : await api('/hymns?lang=' + lang).catch((err) => {
@@ -68,9 +81,10 @@ async function renderList(view, langs, lang) {
       ${isStaff() ? '<button class="btn small gold" id="addHymn">+ Add hymn</button>' : ''}</div>
     <div class="hymnal-tools">${langSelect(langs, lang, 'hymnLang', { forStaff: isStaff() })}
       <input type="search" id="hymnSearch" placeholder="Number or title…" autocomplete="off" aria-label="Search hymns"></div>
-    <p class="muted small" style="margin:6px 0 12px">${lang === 'en'
-      ? `${esc(english.name)}. 📝 words and 🎼 sheet music are shown for hymns in the public domain; the rest list their number and title.`
+    <p class="muted small" style="margin:6px 0 4px">${lang === 'en'
+      ? `${esc(english.name)}. 📝 marks hymns with words, 🎼 those with sheet music.`
       : `${esc(info.native)} hymns, each with its English hymn number and title.`}</p>
+    <details class="hymnal-about"><summary>ℹ️ About this hymnal</summary>${aboutText(lang, info)}</details>
     <p class="offline-status small" id="offlineStatus" hidden></p>
     <div id="hymnList"></div></div>`;
   mountStatus($('#offlineStatus', view));
@@ -132,7 +146,7 @@ async function renderHymn(view, langs, lang, number) {
   const words = h.verses.length ? h.verses.map((v, i) => `<div class="stanza"><span class="sn">${i + 1}</span><p>${esc(v).replace(/\n/g, '<br>')}</p></div>
       ${h.refrain && i === 0 ? `<div class="stanza refrain"><span class="sn">R</span><p>${esc(h.refrain).replace(/\n/g, '<br>')}</p></div>` : ''}`).join('')
     : `<div class="empty small-empty"><b>Words not shown</b><p>${lang === 'en'
-      ? `The words of this hymn are still under copyright, so only its number and title are listed here. You'll find it as hymn ${number} in your SDA Hymnal.`
+      ? `The words of this hymn haven't been added yet. You'll find it as hymn ${number} in your SDA Hymnal.`
       : 'No words were added for this hymn yet.'}</p></div>`;
   view.innerHTML = `<div class="page narrow hymn-page">
     <div class="row"><a href="#/hymnal/${lang}" class="muted small" style="text-decoration:none">← ${esc(info.native)} hymnal</a><span class="spacer"></span>
@@ -147,7 +161,7 @@ async function renderHymn(view, langs, lang, number) {
     <div class="row chapter-nav">
       ${number > 1 && lang === 'en' ? `<a class="btn ghost small" href="#/hymnal/en/${number - 1}">‹ ${number - 1}</a>` : '<span></span>'}<span class="spacer"></span>
       ${lang === 'en' && number < (h.last || english.hymns.length) ? `<a class="btn ghost small" href="#/hymnal/en/${number + 1}">${number + 1} ›</a>` : ''}</div>
-    ${h.source ? `<p class="muted small">Source: ${esc(h.source)}</p>` : ''}</div>`;
+    ${shownSource(h.source) ? `<p class="muted small">Source: ${esc(shownSource(h.source))}</p>` : ''}</div>`;
   const tabs = view.querySelectorAll('.hymn-tabs a');
   tabs.forEach((a) => (a.onclick = (e) => {
     e.preventDefault();
