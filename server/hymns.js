@@ -112,6 +112,13 @@ export function registerHymnRoutes(app, { auth, staffOnly }) {
     }));
   });
 
+  // Every hymn of one language with its words, for "Download this hymnal".
+  app.get('/api/hymnal/:lang/all', auth, (req, res) => {
+    const lang = String(req.params.lang);
+    if (!isLang(lang)) return res.status(400).json({ error: 'Unknown language.' });
+    res.json(q('SELECT * FROM hymns WHERE lang = ? ORDER BY number').all(lang).map(shape));
+  });
+
   // Every translation of one English hymn, e.g. to show "Also in Kiswahili #12".
   app.get('/api/hymns/english/:number', auth, (req, res) => {
     res.json(q('SELECT id, lang, number, title FROM hymns WHERE english_number = ? AND lang != \'en\' ORDER BY lang').all(Number(req.params.number)));

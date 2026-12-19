@@ -3,6 +3,7 @@
 // add, each linked to its English hymn number and title.
 import { api, esc, toast, state } from './app.js';
 import { mountStatus } from './library-offline.js';
+import { downloadButton, wireHymnalDownload } from './downloads.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const LANG_KEY = 'gb_hymn_lang';
@@ -71,9 +72,11 @@ async function renderList(view, langs, lang) {
     <p class="muted small" style="margin:6px 0 12px">${lang === 'en'
       ? `${esc(english.name)}. 📝 words and 🎼 sheet music are shown for hymns in the public domain; the rest list their number and title.`
       : `${esc(info.native)} hymns, each with its English hymn number and title.`}</p>
+    ${list.length ? downloadButton('hymnalDownload', lang === 'en' ? 'Download the whole hymnal' : `Download the whole ${info.native} hymnal`) : ''}
     <p class="offline-status small" id="offlineStatus" hidden></p>
     <div id="hymnList"></div></div>`;
   mountStatus($('#offlineStatus', view));
+  if ($('#hymnalDownload', view)) wireHymnalDownload($('#hymnalDownload', view), lang, info, english);
   const draw = (term = '') => {
     const t = term.trim().toLowerCase();
     const rows = list.filter((h) => !t || String(h.number) === t || String(h.english_number) === t || h.title.toLowerCase().includes(t) || (h.english_title || '').toLowerCase().includes(t));

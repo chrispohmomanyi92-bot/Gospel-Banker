@@ -753,3 +753,4 @@ table.members select { padding: 4px 6px; font-size: .85rem; }
   table.members td[data-label] { display: flex; gap: 8px; }
   table.members td[data-label]::before { content: attr(data-label); color: var(--muted, #777); font-size: .8rem; min-width: 64px; }
 }
+.download-btn { margin: 2px 0 10px; }
