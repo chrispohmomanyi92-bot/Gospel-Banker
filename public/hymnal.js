@@ -57,6 +57,7 @@ export async function renderHymnal(view, args) {
 // One note for the whole hymnal, so each hymn doesn't repeat its permission line.
 const ABOUT = {
   en: `<p>Numbers and titles follow the <b>Seventh-day Adventist Hymnal (1985)</b>.</p>
+    <p>Songs numbered above 695 are a <b>supplement</b> of extra songs, also used with permission.</p>
     <p>Words of hymns in the public domain are free to share. All other hymn words are <b>used with permission</b>.</p>
     <p>Sheet music is from the public-domain Open Hymnal Project, so the tune or key may differ from the one in your hymnal.</p>`,
   sw: `<p>These hymns are from <b>Nyimbo za Kristo</b>, each linked to its matching English hymn number.</p>
