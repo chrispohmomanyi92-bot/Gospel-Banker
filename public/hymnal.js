@@ -98,10 +98,10 @@ async function renderList(view, langs, lang) {
   keyNav = null;
   const sectionOf = (n) => english.sections.find((s) => n >= s.first && n <= s.last)?.title || '';
   view.innerHTML = `<div class="page narrow hymnal">
-    <a href="#/feed" class="muted small" style="text-decoration:none">← Home</a>
-    <div class="row" style="margin:6px 0 4px;flex-wrap:wrap;gap:8px"><h2 style="flex:1;margin:0;min-width:180px">🎵 SDA Hymnal</h2>
-      <button class="btn small ghost" id="aboutHymnal" aria-haspopup="dialog">ℹ️ About</button>
-      ${isStaff() ? '<button class="btn small gold" id="addHymn">+ Add hymn</button>' : ''}</div>
+    <div class="row hymnal-top"><a href="#/feed" class="muted small" style="text-decoration:none">← Home</a><span class="spacer"></span>
+      <button class="btn small ghost" id="aboutHymnal" aria-haspopup="dialog">ℹ️ About</button></div>
+    <div class="row hymnal-title"><h2>🎵 SDA Hymnal</h2>
+      ${isStaff() ? '<button class="btn small gold" id="addHymn">+ Add hymn</button>' : ''}<span class="np-slot"></span></div>
     <div class="hymnal-tools">${langSelect(langs, lang, 'hymnLang', { forStaff: isStaff() })}
       <input type="search" id="hymnSearch" placeholder="Number or title…" autocomplete="off" aria-label="Search hymns"></div>
     <div id="hymnList"></div></div>`;
@@ -137,7 +137,7 @@ async function renderList(view, langs, lang) {
   const add = $('#addHymn');
   if (add) add.onclick = () => hymnDialog(lang, info, null);
   $('#aboutHymnal').onclick = () => aboutDialog(lang, info);
-  numberPad(view, lang, numberCache.get(lang), null);
+  numberPad(view, lang, numberCache.get(lang), null, $('.np-slot', view));
 }
 
 async function renderHymn(view, langs, lang, number) {
@@ -263,7 +263,7 @@ function swipeNav(el, { prev, next }) {
 const DIAL = '<svg viewBox="0 0 24 30" width="18" height="22" aria-hidden="true" fill="currentColor">'
   + [4, 11, 18].flatMap((y) => [4, 12, 20].map((x) => `<circle cx="${x}" cy="${y}" r="2.6"/>`)).join('')
   + '<circle cx="12" cy="25.5" r="2.6"/></svg>';
-function numberPad(view, lang, nums, current) {
+function numberPad(view, lang, nums, current, slot = null) {
   const fab = document.createElement('button');
   fab.className = 'num-fab'; fab.type = 'button';
   fab.title = 'Go to hymn number'; fab.setAttribute('aria-label', 'Go to hymn number'); fab.setAttribute('aria-expanded', 'false');
@@ -285,7 +285,11 @@ function numberPad(view, lang, nums, current) {
     $('.go', pad).disabled = !h;
   };
   const close = () => { pad.hidden = true; fab.setAttribute('aria-expanded', 'false'); fab.classList.remove('open'); };
-  const open = () => { typed = ''; draw(); pad.hidden = false; fab.setAttribute('aria-expanded', 'true'); fab.classList.add('open'); };
+  const open = () => {
+    typed = ''; draw();
+    // In the hymn list the button sits in the title row, so the pad opens just under it.
+    pad.style.top = slot ? `${Math.round(fab.getBoundingClientRect().bottom + 8)}px` : '';
+    pad.hidden = false; fab.setAttribute('aria-expanded', 'true'); fab.classList.add('open'); };
   const go = () => {
     const h = found(); if (!h) return;
     close();
@@ -313,7 +317,7 @@ function numberPad(view, lang, nums, current) {
     e.preventDefault(); e.stopPropagation();
   };
   document.addEventListener('keydown', keys, true);
-  view.append(fab, pad);
+  if (slot) { fab.classList.add('inline'); slot.replaceWith(fab); view.append(pad); } else view.append(fab, pad);
 }
 
 // Sheet music in the hymn's own language: the English Open Hymnal score is re-labelled with
