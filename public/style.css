@@ -757,7 +757,7 @@ table.members select { padding: 4px 6px; font-size: .85rem; }
 }
 
 /* Hymnal: swipe between hymns, floating number pad (top right) */
-.hymn-page { touch-action: pan-y pinch-zoom; }
+.hymn-page { touch-action: pan-x pan-y pinch-zoom; } /* sideways pan must stay on so a zoomed-in page can be moved around */
 .hymn-page.slide-in-right { animation: hymn-in-right .2s ease-out; }
 .hymn-page.slide-in-left { animation: hymn-in-left .2s ease-out; }
 @keyframes hymn-in-right { from { transform: translateX(40%); opacity: 0; } }
