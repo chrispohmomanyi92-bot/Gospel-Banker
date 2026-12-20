@@ -764,11 +764,16 @@ table.members select { padding: 4px 6px; font-size: .85rem; }
 @keyframes hymn-in-left { from { transform: translateX(-40%); opacity: 0; } }
 .swipe-hint { text-align: center; margin: -6px 0 10px; opacity: .8; }
 @media (hover: hover) and (pointer: fine) { .swipe-hint { display: none; } }
-.hymn-page > .row:first-child { padding-right: 50px; }
+.hymn-page > .row:first-child { gap: 8px; }
 .hymnal-top { margin-bottom: 2px; }
 .hymnal-title { margin: 4px 0 10px; gap: 8px; }
 .hymnal-title h2 { flex: 1; margin: 0; min-width: 0; }
 .num-fab.inline { position: static; flex: none; margin-right: -6px; }
+.num-fab { touch-action: none; user-select: none; -webkit-user-select: none; }
+.num-fab.moved { position: fixed; right: auto; }
+.num-fab.dragging { transform: scale(1.12); box-shadow: 0 10px 26px rgba(20,40,75,.4); cursor: grabbing; transition: none; }
+.num-pad { right: auto; }
+.np-reset { display: block; width: 100%; margin-top: 8px; border: 0; background: none; color: var(--muted); font-size: .8rem; cursor: pointer; padding: 4px; }
 .num-fab { position: fixed; top: calc(62px + env(safe-area-inset-top)); right: 12px; z-index: 45; width: 42px; height: 42px; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--gold); color: #fff; cursor: pointer; box-shadow: 0 4px 14px rgba(20,40,75,.3); transition: transform .15s; }
 .num-fab:active { transform: scale(.92); }
 .num-fab.open { background: var(--btn); color: #fff; }
