@@ -4,7 +4,7 @@
 //   across app updates so they never have to be downloaded twice. The app
 //   fills it in the background (see public/library-offline.js).
 // - Other /api calls and sockets always go to the network.
-const CACHE = 'gospel-banker-v33';
+const CACHE = 'gospel-banker-v34';
 const LIBRARY = 'gospel-banker-library';
 const SHELL = ['/', '/style.css', '/app.js', '/videos.js', '/offline.js', '/library-offline.js', '/donate.js', '/stores.js', '/countries.js', '/orders.js', '/jobs.js', '/bible.js', '/hymnal.js', '/safety.js', '/members.js', '/hymnal/en.json', '/bible/kjv/books.json', '/icon.svg', '/manifest.webmanifest'];
 
