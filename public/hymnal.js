@@ -227,7 +227,7 @@ function swipeNav(el, { prev, next }) {
   let x0 = null, y0 = 0, dx = 0, dir = null, t0 = 0;
   const reset = () => { el.style.transition = 'transform .2s ease, opacity .2s ease'; el.style.transform = ''; el.style.opacity = ''; };
   el.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1 || scrollsX(e.target, el)) { x0 = null; return; }
+    if (e.touches.length !== 1 || e.target.closest('.num-fab, .num-pad') || scrollsX(e.target, el)) { x0 = null; return; }
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; dir = null; t0 = Date.now();
     el.style.transition = 'none';
   }, { passive: true });
@@ -264,16 +264,18 @@ const DIAL = '<svg viewBox="0 0 24 30" width="18" height="22" aria-hidden="true"
   + [4, 11, 18].flatMap((y) => [4, 12, 20].map((x) => `<circle cx="${x}" cy="${y}" r="2.6"/>`)).join('')
   + '<circle cx="12" cy="25.5" r="2.6"/></svg>';
 function numberPad(view, lang, nums, current, slot = null) {
+  const route = () => dispatchEvent(new HashChangeEvent('hashchange'));
   const fab = document.createElement('button');
   fab.className = 'num-fab'; fab.type = 'button';
-  fab.title = 'Go to hymn number'; fab.setAttribute('aria-label', 'Go to hymn number'); fab.setAttribute('aria-expanded', 'false');
+  fab.title = 'Go to hymn number (drag to move)'; fab.setAttribute('aria-label', 'Go to hymn number'); fab.setAttribute('aria-expanded', 'false');
   fab.innerHTML = DIAL;
   const pad = document.createElement('div');
   pad.className = 'num-pad'; pad.hidden = true; pad.setAttribute('role', 'dialog'); pad.setAttribute('aria-label', 'Hymn number');
   pad.innerHTML = `<div class="np-show"><b class="np-num"></b><span class="np-title"></span></div>
     <div class="np-keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => `<button type="button" data-k="${d}">${d}</button>`).join('')}
       <button type="button" data-k="del" aria-label="Delete">⌫</button><button type="button" data-k="0">0</button>
-      <button type="button" data-k="go" class="go">Go</button></div>`;
+      <button type="button" data-k="go" class="go">Go</button></div>
+    <button type="button" class="np-reset" hidden>↺ Put the button back</button>`;
   const last = nums.length ? nums[nums.length - 1].n : 0;
   let typed = '';
   const found = () => nums.find((x) => x.n === Number(typed));
@@ -285,11 +287,18 @@ function numberPad(view, lang, nums, current, slot = null) {
     $('.go', pad).disabled = !h;
   };
   const close = () => { pad.hidden = true; fab.setAttribute('aria-expanded', 'false'); fab.classList.remove('open'); };
+  // The pad opens next to the button wherever it is: under it, or above it near the bottom of the screen.
+  const place = () => {
+    const r = fab.getBoundingClientRect(), w = pad.offsetWidth, h = pad.offsetHeight;
+    pad.style.left = `${Math.round(Math.min(Math.max(r.right - w, 8), innerWidth - w - 8))}px`;
+    const below = r.bottom + 8;
+    pad.style.top = `${Math.round(below + h < innerHeight - 8 ? below : Math.max(8, r.top - 8 - h))}px`;
+  };
   const open = () => {
     typed = ''; draw();
-    // In the hymn list the button sits in the title row, so the pad opens just under it.
-    pad.style.top = slot ? `${Math.round(fab.getBoundingClientRect().bottom + 8)}px` : '';
-    pad.hidden = false; fab.setAttribute('aria-expanded', 'true'); fab.classList.add('open'); };
+    $('.np-reset', pad).hidden = !savedDialPos();
+    pad.hidden = false; place();
+    fab.setAttribute('aria-expanded', 'true'); fab.classList.add('open'); };
   const go = () => {
     const h = found(); if (!h) return;
     close();
@@ -301,7 +310,40 @@ function numberPad(view, lang, nums, current, slot = null) {
     else if (typed.length < 4) typed = (typed + k).replace(/^0+/, '');
     draw();
   };
-  fab.onclick = (e) => { e.stopPropagation(); pad.hidden ? open() : close(); };
+  let dragged = false;
+  fab.onclick = (e) => { e.stopPropagation(); if (dragged) { dragged = false; return; } pad.hidden ? open() : close(); };
+  // Drag the button anywhere on the screen; the spot is remembered on this device.
+  const moveTo = (x, y) => {
+    const s = fab.offsetWidth || 42;
+    fab.style.left = `${Math.round(Math.min(Math.max(x - s / 2, 4), innerWidth - s - 4))}px`;
+    fab.style.top = `${Math.round(Math.min(Math.max(y - s / 2, 4), innerHeight - s - 4))}px`;
+  };
+  // Moving the button in the page while the finger is down would end the drag, so it only switches to floating here.
+  const float = () => { fab.classList.add('moved'); fab.classList.remove('inline'); };
+  const pos = savedDialPos();
+  fab.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    const x0 = e.clientX, y0 = e.clientY; let moving = false;
+    const mv = (ev) => {
+      if (!moving && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return;
+      if (!moving) { moving = true; close(); float(); fab.classList.add('dragging'); }
+      moveTo(ev.clientX, ev.clientY);
+    };
+    const up = () => {
+      fab.removeEventListener('pointermove', mv); fab.removeEventListener('pointerup', up); fab.removeEventListener('pointercancel', up);
+      if (!moving) return;
+      fab.classList.remove('dragging'); dragged = true; setTimeout(() => { dragged = false; }, 400);
+      const r = fab.getBoundingClientRect();
+      try { localStorage.setItem(DIAL_POS, JSON.stringify({ x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight })); } catch {}
+    };
+    fab.setPointerCapture?.(e.pointerId);
+    fab.addEventListener('pointermove', mv); fab.addEventListener('pointerup', up); fab.addEventListener('pointercancel', up);
+  });
+  $('.np-reset', pad).onclick = (e) => {
+    e.stopPropagation();
+    try { localStorage.removeItem(DIAL_POS); } catch {}
+    close(); route();
+  };
   pad.onclick = (e) => { e.stopPropagation(); const b = e.target.closest('button[data-k]'); if (b) press(b.dataset.k); };
   pad.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
   const outside = () => { if (!document.contains(pad)) return document.removeEventListener('click', outside); close(); };
@@ -317,8 +359,13 @@ function numberPad(view, lang, nums, current, slot = null) {
     e.preventDefault(); e.stopPropagation();
   };
   document.addEventListener('keydown', keys, true);
-  if (slot) { fab.classList.add('inline'); slot.replaceWith(fab); view.append(pad); } else view.append(fab, pad);
+  if (pos) { view.append(fab, pad); fab.classList.add('moved'); requestAnimationFrame(() => moveTo(pos.x * innerWidth, pos.y * innerHeight)); }
+  else if (slot) { fab.classList.add('inline'); slot.replaceWith(fab); view.append(pad); } else view.append(fab, pad);
+  const onResize = () => { if (!document.contains(fab)) return removeEventListener('resize', onResize); const p = savedDialPos(); if (p && fab.classList.contains('moved')) moveTo(p.x * innerWidth, p.y * innerHeight); if (!pad.hidden) place(); };
+  addEventListener('resize', onResize);
 }
+const DIAL_POS = 'gb_dial_pos';
+const savedDialPos = () => { try { const p = JSON.parse(localStorage.getItem(DIAL_POS)); return p && Number.isFinite(p.x) && Number.isFinite(p.y) ? p : null; } catch { return null; } };
 
 // Sheet music in the hymn's own language: the English Open Hymnal score is re-labelled with
 // the translated words, syllable by syllable, when every syllable has a note (Swahili only for now,
