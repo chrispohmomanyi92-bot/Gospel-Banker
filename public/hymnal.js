@@ -222,17 +222,20 @@ function scrollsX(node, stop) {
   return false;
 }
 
+// While the page is zoomed in with two fingers, a sideways drag moves around the zoomed page instead.
+const zoomed = () => (window.visualViewport?.scale || 1) > 1.02;
 // Drag the hymn sideways: past a quarter of the screen (or a quick flick) it moves to the next or previous hymn.
 function swipeNav(el, { prev, next }) {
   let x0 = null, y0 = 0, dx = 0, dir = null, t0 = 0;
   const reset = () => { el.style.transition = 'transform .2s ease, opacity .2s ease'; el.style.transform = ''; el.style.opacity = ''; };
   el.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1 || e.target.closest('.num-fab, .num-pad') || scrollsX(e.target, el)) { x0 = null; return; }
+    if (e.touches.length !== 1 || zoomed() || e.target.closest('.num-fab, .num-pad') || scrollsX(e.target, el)) { x0 = null; return; }
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; dir = null; t0 = Date.now();
     el.style.transition = 'none';
   }, { passive: true });
   el.addEventListener('touchmove', (e) => {
-    if (x0 === null || e.touches.length !== 1) return;
+    if (x0 === null) return;
+    if (e.touches.length !== 1 || zoomed()) { x0 = null; return reset(); }
     const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
     if (!dir) {
       if (Math.abs(mx) < 10 && Math.abs(my) < 10) return;
