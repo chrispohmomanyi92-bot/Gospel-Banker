@@ -787,3 +787,9 @@ table.members select { padding: 4px 6px; font-size: .85rem; }
 .np-keys button:active { background: var(--gold-soft); }
 .np-keys .go { background: var(--gold); color: #fff; border-color: var(--gold); }
 .np-keys .go:disabled { opacity: .45; cursor: default; }
+
+/* Hymn reading style (Aa): text size and font */
+.hymn-page .stanza p { font-family: var(--hymn-font, Georgia, "Times New Roman", serif); font-size: calc(1.08rem * var(--hymn-fs, 1)); }
+.hymn-page .stanza .sn { transform: scale(min(var(--hymn-fs, 1), 1.4)); transform-origin: top center; }
+.hymn-page .aa-btn { flex: none; }
+.rs-theme { margin-bottom: 0; }

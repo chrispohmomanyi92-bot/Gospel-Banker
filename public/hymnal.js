@@ -2,6 +2,7 @@
 // (static files under /hymnal), plus hymns in other languages that moderators
 // add, each linked to its English hymn number and title.
 import { api, esc, toast, state } from './app.js';
+import { READ_FONTS } from './bible.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const LANG_KEY = 'gb_hymn_lang';
@@ -173,7 +174,7 @@ async function renderHymn(view, langs, lang, number) {
       : 'No words were added for this hymn yet.'}</p></div>`;
   view.innerHTML = `<div class="page narrow hymn-page">
     <div class="row"><a href="#/hymnal/${lang}" class="muted small" style="text-decoration:none">← ${esc(info.native)} hymnal</a><span class="spacer"></span>
-      ${isStaff() ? `<button class="btn small ghost" id="editHymn">${lang === 'en' && !h.id ? '+ Add words / music' : 'Edit'}</button>` : ''}<span class="np-slot"></span></div>
+      ${isStaff() ? `<button class="btn small ghost" id="editHymn">${lang === 'en' && !h.id ? '+ Add words / music' : 'Edit'}</button>` : ''}<button type="button" class="aa-btn" id="hymnStyle" aria-label="Text size, font and dark mode">Aa</button><span class="np-slot"></span></div>
     <div class="hymn-head"><span class="hymn-num">${h.number}</span><div><h2>${esc(h.title)}</h2>
       ${section ? `<div class="muted small">${esc(section)}</div>` : ''}
       ${h.english_number ? `<a class="en-ref" href="#/hymnal/en/${h.english_number}">🇬🇧 English #${h.english_number} · ${esc(h.english_title || '')}</a>` : ''}</div></div>
@@ -198,10 +199,54 @@ async function renderHymn(view, langs, lang, number) {
   const edit = $('#editHymn');
   if (edit) edit.onclick = () => hymnDialog(lang, info, h);
   const page = $('.hymn-page', view);
+  applyHymnStyle(page);
+  $('#hymnStyle', view).onclick = () => hymnStyleSheet(page);
   if (slideIn) { page.classList.add('slide-in-' + slideIn); slideIn = null; }
   keyNav = { prev: link(prevH), next: link(nextH) };
   swipeNav(page, keyNav);
   numberPad(view, lang, nums, number, $('.np-slot', view));
+}
+
+// Reading style for hymn words (text size, font) and the app's light/dark look, remembered on this phone.
+const STYLE_KEY = 'gb_hymn_style';
+const hymnStyle = () => { try { return { size: 1, font: 'georgia', ...JSON.parse(localStorage.getItem(STYLE_KEY) || '{}') }; } catch { return { size: 1, font: 'georgia' }; } };
+function applyHymnStyle(page) {
+  const st = hymnStyle();
+  page.style.setProperty('--hymn-fs', String(st.size));
+  page.style.setProperty('--hymn-font', (READ_FONTS.find((f) => f.id === st.font) || READ_FONTS[0]).css);
+}
+const currentTheme = () => { try { return localStorage.getItem('gb_theme') || 'auto'; } catch { return 'auto'; } };
+function setTheme(t) {
+  try { if (t === 'auto') localStorage.removeItem('gb_theme'); else localStorage.setItem('gb_theme', t); } catch {}
+  if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+}
+function hymnStyleSheet(page) {
+  const st = hymnStyle();
+  const dlg = document.createElement('dialog');
+  dlg.className = 'sheet read-style';
+  const draw = () => {
+    const theme = currentTheme();
+    dlg.innerHTML = `<div class="row"><h3 style="margin:0">Reading style</h3><span class="spacer"></span><button class="btn small ghost" type="button" data-close>Done</button></div>
+      <div class="rs-label">Text size</div>
+      <div class="row rs-size"><button class="btn ghost" type="button" data-size="-1" aria-label="Smaller text">A−</button>
+        <span class="rs-size-val">${Math.round(st.size * 100)}%</span>
+        <button class="btn ghost" type="button" data-size="1" aria-label="Bigger text">A+</button></div>
+      <div class="rs-label">Light or dark</div>
+      <div class="seg rs-theme">${[['light', '☀️ Light'], ['dark', '🌙 Dark'], ['auto', '📱 Like my phone']].map(([id, label]) =>
+        `<a href="#" data-theme="${id}" class="${theme === id ? 'active' : ''}">${label}</a>`).join('')}</div>
+      <div class="rs-label">Font</div>
+      <div class="rs-fonts">${READ_FONTS.map((f) => `<button type="button" class="rs-font${f.id === st.font ? ' on' : ''}" data-font="${f.id}" style="font-family:${esc(f.css)}">
+        <b>${esc(f.name)}</b><span>Holy, holy, holy, Lord God Almighty</span></button>`).join('')}</div>`;
+    dlg.querySelector('[data-close]').onclick = () => dlg.close();
+    dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { st.size = Math.round(Math.min(2.2, Math.max(0.8, st.size + Number(b.dataset.size) * 0.1)) * 100) / 100; change(); }));
+    dlg.querySelectorAll('[data-font]').forEach((b) => (b.onclick = () => { st.font = b.dataset.font; change(); }));
+    dlg.querySelectorAll('[data-theme]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); setTheme(a.dataset.theme); draw(); }));
+  };
+  const change = () => { try { localStorage.setItem(STYLE_KEY, JSON.stringify(st)); } catch {} applyHymnStyle(page); draw(); };
+  draw();
+  document.body.append(dlg); dlg.showModal();
+  dlg.onclose = () => dlg.remove();
+  dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
 }
 
 // ---------- Moving between hymns: swipe, arrow keys and the number pad ----------
