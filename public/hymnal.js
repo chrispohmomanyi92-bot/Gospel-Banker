@@ -173,7 +173,7 @@ async function renderHymn(view, langs, lang, number) {
       : 'No words were added for this hymn yet.'}</p></div>`;
   view.innerHTML = `<div class="page narrow hymn-page">
     <div class="row"><a href="#/hymnal/${lang}" class="muted small" style="text-decoration:none">← ${esc(info.native)} hymnal</a><span class="spacer"></span>
-      ${isStaff() ? `<button class="btn small ghost" id="editHymn">${lang === 'en' && !h.id ? '+ Add words / music' : 'Edit'}</button>` : ''}<span class="np-slot"></span></div>
+      ${isStaff() ? `<button class="btn small ghost" id="editHymn">${lang === 'en' && !h.id ? '+ Add words / music' : 'Edit'}</button>` : ''}<span class="hymn-size" role="group" aria-label="Text size"><button type="button" class="btn small ghost" data-size="-1" aria-label="Smaller text">A−</button><button type="button" class="btn small ghost" data-size="1" aria-label="Bigger text">A+</button></span><span class="np-slot"></span></div>
     <div class="hymn-head"><span class="hymn-num">${h.number}</span><div><h2>${esc(h.title)}</h2>
       ${section ? `<div class="muted small">${esc(section)}</div>` : ''}
       ${h.english_number ? `<a class="en-ref" href="#/hymnal/en/${h.english_number}">🇬🇧 English #${h.english_number} · ${esc(h.english_title || '')}</a>` : ''}</div></div>
@@ -198,11 +198,22 @@ async function renderHymn(view, langs, lang, number) {
   const edit = $('#editHymn');
   if (edit) edit.onclick = () => hymnDialog(lang, info, h);
   const page = $('.hymn-page', view);
+  // Text size for the words, remembered on this phone.
+  const applySize = () => page.style.setProperty('--hymn-fs', String(hymnSize()));
+  applySize();
+  view.querySelectorAll('.hymn-size button').forEach((btn) => (btn.onclick = () => {
+    const next = Math.round(Math.min(2.2, Math.max(0.8, hymnSize() + Number(btn.dataset.size) * 0.15)) * 100) / 100;
+    try { localStorage.setItem(SIZE_KEY, String(next)); } catch {}
+    applySize();
+  }));
   if (slideIn) { page.classList.add('slide-in-' + slideIn); slideIn = null; }
   keyNav = { prev: link(prevH), next: link(nextH) };
   swipeNav(page, keyNav);
   numberPad(view, lang, nums, number, $('.np-slot', view));
 }
+
+const SIZE_KEY = 'gb_hymn_size';
+const hymnSize = () => { try { const v = Number(localStorage.getItem(SIZE_KEY)); return v >= 0.8 && v <= 2.2 ? v : 1; } catch { return 1; } };
 
 // ---------- Moving between hymns: swipe, arrow keys and the number pad ----------
 let slideIn = null; // which side the next hymn slides in from, after a swipe
