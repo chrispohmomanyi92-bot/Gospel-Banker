@@ -173,7 +173,7 @@ async function renderHymn(view, langs, lang, number) {
       : 'No words were added for this hymn yet.'}</p></div>`;
   view.innerHTML = `<div class="page narrow hymn-page">
     <div class="row"><a href="#/hymnal/${lang}" class="muted small" style="text-decoration:none">← ${esc(info.native)} hymnal</a><span class="spacer"></span>
-      ${isStaff() ? `<button class="btn small ghost" id="editHymn">${lang === 'en' && !h.id ? '+ Add words / music' : 'Edit'}</button>` : ''}</div>
+      ${isStaff() ? `<button class="btn small ghost" id="editHymn">${lang === 'en' && !h.id ? '+ Add words / music' : 'Edit'}</button>` : ''}<span class="np-slot"></span></div>
     <div class="hymn-head"><span class="hymn-num">${h.number}</span><div><h2>${esc(h.title)}</h2>
       ${section ? `<div class="muted small">${esc(section)}</div>` : ''}
       ${h.english_number ? `<a class="en-ref" href="#/hymnal/en/${h.english_number}">🇬🇧 English #${h.english_number} · ${esc(h.english_title || '')}</a>` : ''}</div></div>
@@ -201,7 +201,7 @@ async function renderHymn(view, langs, lang, number) {
   if (slideIn) { page.classList.add('slide-in-' + slideIn); slideIn = null; }
   keyNav = { prev: link(prevH), next: link(nextH) };
   swipeNav(page, keyNav);
-  numberPad(view, lang, nums, number);
+  numberPad(view, lang, nums, number, $('.np-slot', view));
 }
 
 // ---------- Moving between hymns: swipe, arrow keys and the number pad ----------

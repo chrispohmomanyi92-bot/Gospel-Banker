@@ -764,7 +764,7 @@ table.members select { padding: 4px 6px; font-size: .85rem; }
 @keyframes hymn-in-left { from { transform: translateX(-40%); opacity: 0; } }
 .swipe-hint { text-align: center; margin: -6px 0 10px; opacity: .8; }
 @media (hover: hover) and (pointer: fine) { .swipe-hint { display: none; } }
-.hymn-page > .row:first-child { padding-right: 50px; }
+.hymn-page > .row:first-child { gap: 8px; }
 .hymnal-top { margin-bottom: 2px; }
 .hymnal-title { margin: 4px 0 10px; gap: 8px; }
 .hymnal-title h2 { flex: 1; margin: 0; min-width: 0; }
