@@ -34,6 +34,17 @@ async function englishList() {
   return [...byNum.values()].sort((x, y) => x.number - y.number);
 }
 
+// Hymn numbers and titles of each language, in order: for swiping and the number pad.
+const numberCache = new Map();
+const toNums = (list) => list.map((h) => ({ n: h.number, t: h.title })).sort((a, b) => a.n - b.n);
+async function hymnNumbers(lang) {
+  if (!numberCache.has(lang)) {
+    const list = lang === 'en' ? await englishList() : await api('/hymns?lang=' + lang).catch(() => []);
+    numberCache.set(lang, toNums(list));
+  }
+  return numberCache.get(lang);
+}
+
 // Language picker used on the home screen and on the hymnal pages.
 // Members only see languages that have hymns; admins also get the empty ones, to add the first hymn.
 export function langSelect(langs, current, id = 'hymnLang', { forStaff = false } = {}) {
@@ -84,20 +95,19 @@ async function renderList(view, langs, lang) {
     if (err instanceof TypeError || !navigator.onLine) return [];
     throw err;
   });
+  numberCache.set(lang, toNums(list));
+  keyNav = null;
   const sectionOf = (n) => english.sections.find((s) => n >= s.first && n <= s.last)?.title || '';
   view.innerHTML = `<div class="page narrow hymnal">
-    <a href="#/feed" class="muted small" style="text-decoration:none">← Home</a>
-    <div class="row" style="margin:6px 0 4px;flex-wrap:wrap;gap:8px"><h2 style="flex:1;margin:0;min-width:180px">🎵 SDA Hymnal</h2>
-      <button class="btn small ghost" id="aboutHymnal" aria-haspopup="dialog">ℹ️ About</button>
-      ${isStaff() ? '<button class="btn small gold" id="addHymn">+ Add hymn</button>' : ''}</div>
+    <div class="row hymnal-top"><a href="#/feed" class="muted small" style="text-decoration:none">← Home</a><span class="spacer"></span>
+      <button class="btn small ghost" id="aboutHymnal" aria-haspopup="dialog">ℹ️ About</button></div>
+    <div class="row hymnal-title"><h2>🎵 SDA Hymnal</h2>
+      ${isStaff() ? '<button class="btn small gold" id="addHymn">+ Add hymn</button>' : ''}<span class="np-slot"></span></div>
     <div class="hymnal-tools">${langSelect(langs, lang, 'hymnLang', { forStaff: isStaff() })}
       <input type="search" id="hymnSearch" placeholder="Number or title…" autocomplete="off" aria-label="Search hymns"></div>
-    <p class="muted small" style="margin:6px 0 12px">${lang === 'en'
-      ? `${esc(english.name)}. 📝 marks hymns with words, 🎼 those with sheet music.`
-      : `${esc(info.native)} hymns, each with its English hymn number and title.`}</p>
     <p class="offline-status small" id="offlineStatus" hidden></p>
     <div id="hymnList"></div></div>`;
-  mountStatus($('#offlineStatus', view), 'hymnal');
+  mountStatus($('#offlineStatus', view), 'hymnal', { buttonOnly: true });
   const draw = (term = '') => {
     const t = term.trim().toLowerCase();
     const rows = list.filter((h) => !t || String(h.number) === t || String(h.english_number) === t || h.title.toLowerCase().includes(t) || (h.english_title || '').toLowerCase().includes(t));
@@ -130,6 +140,7 @@ async function renderList(view, langs, lang) {
   const add = $('#addHymn');
   if (add) add.onclick = () => hymnDialog(lang, info, null);
   $('#aboutHymnal').onclick = () => aboutDialog(lang, info);
+  numberPad(view, lang, numberCache.get(lang), null, $('.np-slot', view));
 }
 
 async function renderHymn(view, langs, lang, number) {
@@ -153,6 +164,10 @@ async function renderHymn(view, langs, lang, number) {
   const section = lang === 'en' ? english.sections.find((s) => number >= s.first && number <= s.last)?.title : '';
   const hasMusic = Boolean(h.score_url || h.abc);
   const others = lang === 'en' ? await api('/hymns/english/' + number).catch(() => []) : [];
+  const nums = await hymnNumbers(lang);
+  const prevH = [...nums].reverse().find((x) => x.n < number);
+  const nextH = nums.find((x) => x.n > number);
+  const link = (x) => x && `#/hymnal/${lang}/${x.n}`;
   const langName = (c) => langs.find((l) => l.code === c)?.native || c;
   const words = h.verses.length ? h.verses.map((v, i) => `<div class="stanza"><span class="sn">${i + 1}</span><p>${esc(v).replace(/\n/g, '<br>')}</p></div>
       ${h.refrain && i === 0 ? `<div class="stanza refrain"><span class="sn">R</span><p>${esc(h.refrain).replace(/\n/g, '<br>')}</p></div>` : ''}`).join('')
@@ -170,8 +185,9 @@ async function renderHymn(view, langs, lang, number) {
     <div id="hymnWords">${words}</div>
     <div id="hymnMusic" hidden></div>
     <div class="row chapter-nav">
-      ${number > 1 && lang === 'en' ? `<a class="btn ghost small" href="#/hymnal/en/${number - 1}">‹ ${number - 1}</a>` : '<span></span>'}<span class="spacer"></span>
-      ${lang === 'en' && number < (h.last || english.hymns.length) ? `<a class="btn ghost small" href="#/hymnal/en/${number + 1}">${number + 1} ›</a>` : ''}</div>
+      ${prevH ? `<a class="btn ghost small" href="${link(prevH)}">‹ ${prevH.n}</a>` : '<span></span>'}<span class="spacer"></span>
+      ${nextH ? `<a class="btn ghost small" href="${link(nextH)}">${nextH.n} ›</a>` : ''}</div>
+    <p class="muted small swipe-hint">Swipe left or right for the next or previous hymn.</p>
     ${shownSource(h.source) ? `<p class="muted small">Source: ${esc(shownSource(h.source))}</p>` : ''}</div>`;
   const tabs = view.querySelectorAll('.hymn-tabs a');
   tabs.forEach((a) => (a.onclick = (e) => {
@@ -184,6 +200,127 @@ async function renderHymn(view, langs, lang, number) {
   if (new URLSearchParams(location.hash.split('?')[1] || '').get('music')) tabs[1].click();
   const edit = $('#editHymn');
   if (edit) edit.onclick = () => hymnDialog(lang, info, h);
+  const page = $('.hymn-page', view);
+  if (slideIn) { page.classList.add('slide-in-' + slideIn); slideIn = null; }
+  keyNav = { prev: link(prevH), next: link(nextH) };
+  swipeNav(page, keyNav);
+  numberPad(view, lang, nums, number);
+}
+
+// ---------- Moving between hymns: swipe, arrow keys and the number pad ----------
+let slideIn = null; // which side the next hymn slides in from, after a swipe
+let keyNav = null; // previous/next hymn links for the arrow keys on a computer
+document.addEventListener('keydown', (e) => {
+  if (!keyNav || !/^#\/hymnal\/\w+\/\d+/.test(location.hash)) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]') || e.altKey || e.ctrlKey || e.metaKey) return;
+  const to = e.key === 'ArrowLeft' ? keyNav.prev : e.key === 'ArrowRight' ? keyNav.next : null;
+  if (to) { e.preventDefault(); location.hash = to; }
+});
+
+// True when the touch is inside something that scrolls sideways itself (wide sheet music).
+function scrollsX(node, stop) {
+  for (let el = node; el && el !== stop; el = el.parentElement) {
+    if (el.scrollWidth > el.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
+  }
+  return false;
+}
+
+// Drag the hymn sideways: past a quarter of the screen (or a quick flick) it moves to the next or previous hymn.
+function swipeNav(el, { prev, next }) {
+  let x0 = null, y0 = 0, dx = 0, dir = null, t0 = 0;
+  const reset = () => { el.style.transition = 'transform .2s ease, opacity .2s ease'; el.style.transform = ''; el.style.opacity = ''; };
+  el.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || scrollsX(e.target, el)) { x0 = null; return; }
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; dir = null; t0 = Date.now();
+    el.style.transition = 'none';
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    if (x0 === null || e.touches.length !== 1) return;
+    const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+    if (!dir) {
+      if (Math.abs(mx) < 10 && Math.abs(my) < 10) return;
+      dir = Math.abs(mx) > Math.abs(my) * 1.3 ? 'x' : 'y';
+    }
+    if (dir !== 'x') return;
+    dx = (mx > 0 && !prev) || (mx < 0 && !next) ? mx / 4 : mx; // resist at the first and last hymn
+    el.style.transform = `translateX(${dx}px)`;
+    el.style.opacity = String(1 - Math.min(Math.abs(dx) / 700, 0.35));
+  }, { passive: true });
+  const end = () => {
+    if (x0 === null) return;
+    x0 = null;
+    if (dir !== 'x') return;
+    const to = dx < 0 ? next : prev;
+    const far = Math.abs(dx) > el.clientWidth * 0.25 || (Math.abs(dx) > 40 && Date.now() - t0 < 300);
+    if (!to || !far) return reset();
+    el.style.transition = 'transform .18s ease-in, opacity .18s ease-in';
+    el.style.transform = `translateX(${dx < 0 ? '-' : ''}100%)`; el.style.opacity = '0';
+    slideIn = dx < 0 ? 'right' : 'left';
+    setTimeout(() => { location.hash = to; }, 160);
+  };
+  el.addEventListener('touchend', end);
+  el.addEventListener('touchcancel', () => { if (x0 !== null) { x0 = null; reset(); } });
+}
+
+// Small floating button at the top right: opens a number pad to jump to any hymn.
+const DIAL = '<svg viewBox="0 0 24 30" width="18" height="22" aria-hidden="true" fill="currentColor">'
+  + [4, 11, 18].flatMap((y) => [4, 12, 20].map((x) => `<circle cx="${x}" cy="${y}" r="2.6"/>`)).join('')
+  + '<circle cx="12" cy="25.5" r="2.6"/></svg>';
+function numberPad(view, lang, nums, current, slot = null) {
+  const fab = document.createElement('button');
+  fab.className = 'num-fab'; fab.type = 'button';
+  fab.title = 'Go to hymn number'; fab.setAttribute('aria-label', 'Go to hymn number'); fab.setAttribute('aria-expanded', 'false');
+  fab.innerHTML = DIAL;
+  const pad = document.createElement('div');
+  pad.className = 'num-pad'; pad.hidden = true; pad.setAttribute('role', 'dialog'); pad.setAttribute('aria-label', 'Hymn number');
+  pad.innerHTML = `<div class="np-show"><b class="np-num"></b><span class="np-title"></span></div>
+    <div class="np-keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => `<button type="button" data-k="${d}">${d}</button>`).join('')}
+      <button type="button" data-k="del" aria-label="Delete">⌫</button><button type="button" data-k="0">0</button>
+      <button type="button" data-k="go" class="go">Go</button></div>`;
+  const last = nums.length ? nums[nums.length - 1].n : 0;
+  let typed = '';
+  const found = () => nums.find((x) => x.n === Number(typed));
+  const draw = () => {
+    const h = found();
+    $('.np-num', pad).textContent = typed || '#';
+    $('.np-title', pad).textContent = !typed ? `Type a hymn number (1–${last})` : h ? h.t : 'No hymn with that number';
+    pad.classList.toggle('bad', Boolean(typed) && !h);
+    $('.go', pad).disabled = !h;
+  };
+  const close = () => { pad.hidden = true; fab.setAttribute('aria-expanded', 'false'); fab.classList.remove('open'); };
+  const open = () => {
+    typed = ''; draw();
+    // In the hymn list the button sits in the title row, so the pad opens just under it.
+    pad.style.top = slot ? `${Math.round(fab.getBoundingClientRect().bottom + 8)}px` : '';
+    pad.hidden = false; fab.setAttribute('aria-expanded', 'true'); fab.classList.add('open'); };
+  const go = () => {
+    const h = found(); if (!h) return;
+    close();
+    if (h.n !== current) location.hash = `#/hymnal/${lang}/${h.n}`;
+  };
+  const press = (k) => {
+    if (k === 'go') return go();
+    if (k === 'del') typed = typed.slice(0, -1);
+    else if (typed.length < 4) typed = (typed + k).replace(/^0+/, '');
+    draw();
+  };
+  fab.onclick = (e) => { e.stopPropagation(); pad.hidden ? open() : close(); };
+  pad.onclick = (e) => { e.stopPropagation(); const b = e.target.closest('button[data-k]'); if (b) press(b.dataset.k); };
+  pad.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+  const outside = () => { if (!document.contains(pad)) return document.removeEventListener('click', outside); close(); };
+  document.addEventListener('click', outside);
+  const keys = (e) => {
+    if (!document.contains(pad)) return document.removeEventListener('keydown', keys, true);
+    if (pad.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^\d$/.test(e.key)) press(e.key);
+    else if (e.key === 'Backspace') press('del');
+    else if (e.key === 'Enter') press('go');
+    else if (e.key === 'Escape') close();
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  };
+  document.addEventListener('keydown', keys, true);
+  if (slot) { fab.classList.add('inline'); slot.replaceWith(fab); view.append(pad); } else view.append(fab, pad);
 }
 
 // Sheet music in the hymn's own language: the English Open Hymnal score is re-labelled with

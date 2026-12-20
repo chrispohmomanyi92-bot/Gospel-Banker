@@ -52,7 +52,7 @@ export function statusText(s = libraryStatus(), part) {
 
 // Keeps a status line up to date while it is on screen. When the member has
 // not downloaded this part, it shows a button to do it.
-export function mountStatus(el, part) {
+export function mountStatus(el, part, { buttonOnly = false } = {}) {
   if (!el) return;
   const draw = (s) => {
     if (!el.isConnected) { listeners.delete(draw); return; }
@@ -62,7 +62,7 @@ export function mountStatus(el, part) {
       el.hidden = false;
       return;
     }
-    el.textContent = statusText(s, part); el.hidden = !el.textContent;
+    el.textContent = buttonOnly ? '' : statusText(s, part); el.hidden = !el.textContent;
   };
   listeners.add(draw);
   draw(libraryStatus());
