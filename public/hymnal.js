@@ -97,7 +97,7 @@ async function renderList(view, langs, lang) {
       : `${esc(info.native)} hymns, each with its English hymn number and title.`}</p>
     <p class="offline-status small" id="offlineStatus" hidden></p>
     <div id="hymnList"></div></div>`;
-  mountStatus($('#offlineStatus', view));
+  mountStatus($('#offlineStatus', view), 'hymnal');
   const draw = (term = '') => {
     const t = term.trim().toLowerCase();
     const rows = list.filter((h) => !t || String(h.number) === t || String(h.english_number) === t || h.title.toLowerCase().includes(t) || (h.english_title || '').toLowerCase().includes(t));

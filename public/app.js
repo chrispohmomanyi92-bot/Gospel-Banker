@@ -6,7 +6,7 @@ import { renderOrders } from './orders.js';
 import { renderJobs, decorateJobCards } from './jobs.js';
 import { renderBible, lastRead, parseRef } from './bible.js';
 import { renderHymnal } from './hymnal.js';
-import { saveLibraryOffline } from './library-offline.js';
+import { maybeOfferLibraryDownload, startLibraryUpdates } from './library-offline.js';
 import { membersAdminHtml, wireMembersAdmin } from './members.js';
 import { openReport, setBlocked, confirmBlock, blockedListHtml, wireBlockedList, reportsAdminHtml, handleReportClick } from './safety.js';
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -994,10 +994,11 @@ async function boot() {
   if ('Notification' in window && Notification.permission === 'default') setTimeout(() => Notification.requestPermission().catch(() => {}), 4000);
   window.onhashchange = route;
   route();
-  // Keep the Bible and hymnal on the phone so they open without internet.
-  setTimeout(() => saveLibraryOffline(), 3000);
+  // First sign-in on this device: offer to download the Bible and hymnal.
+  // After that, keep what was downloaded up to date in the background.
+  maybeOfferLibraryDownload();
+  if (!boot.libraryStarted) { boot.libraryStarted = true; setTimeout(startLibraryUpdates, 3000); }
 }
-window.addEventListener('online', () => { if (state.user) saveLibraryOffline(); });
 
 // A reset link opened while the app is already open in this tab.
 window.addEventListener('hashchange', () => { if (location.hash.startsWith('#/reset/')) boot(); });

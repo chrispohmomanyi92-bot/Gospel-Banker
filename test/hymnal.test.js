@@ -125,3 +125,14 @@ test('a reader\'s own Bible notes are private; admin comments are shared', async
   assert.equal((await fetch(base + '/bible-notes/' + shared.id, { method: 'DELETE', headers: h(ann) })).status, 403, 'members cannot delete shared comments');
   assert.equal((await fetch(base + '/bible-notes/' + note.id, { method: 'DELETE', headers: h(ann) })).status, 200);
 });
+
+test('the library manifest lists every Bible and hymnal file with a fingerprint', async () => {
+  const m = await (await fetch(base + '/library/manifest')).json();
+  assert.equal(Object.keys(m.bible.files).filter((u) => /^\/bible\/kjv\/\d+\.json$/.test(u)).length, 66);
+  assert.ok(m.bible.files['/bible/kjv/books.json']);
+  assert.ok(m.hymnal.files['/hymnal/en.json']);
+  assert.ok(m.hymnal.files['/hymnal/scores/en-108.abc']);
+  assert.ok(Object.keys(m.hymnal.files).some((u) => u.startsWith('/vendor/abcjs')));
+  for (const h of Object.values({ ...m.bible.files, ...m.hymnal.files })) assert.match(h, /^[0-9a-f]{16}$/);
+  assert.ok(m.bible.bytes > 3e6 && m.hymnal.bytes > 5e5);
+});

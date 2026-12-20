@@ -108,7 +108,7 @@ export function registerHymnRoutes(app, { auth, staffOnly }) {
     if (!isLang(lang)) return res.status(400).json({ error: 'Unknown language.' });
     res.json(q('SELECT * FROM hymns WHERE lang = ? ORDER BY number').all(lang).map((h) => {
       const s = shape(h);
-      return { id: s.id, number: s.number, title: s.title, english_number: s.english_number, english_title: s.english_title, has_words: s.verses.length > 0, has_score: Boolean(s.score_url) };
+      return { id: s.id, number: s.number, title: s.title, english_number: s.english_number, english_title: s.english_title, has_words: s.verses.length > 0, has_score: Boolean(s.score_url), updated_at: h.updated_at };
     }));
   });
 

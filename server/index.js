@@ -13,6 +13,7 @@ import { registerOrderRoutes } from './orders.js';
 import { registerDonateRoutes } from './donate.js';
 import { registerJobRoutes } from './jobs.js';
 import { registerHymnRoutes } from './hymns.js';
+import { registerLibraryRoutes } from './library.js';
 import { registerSafetyRoutes, NOT_BLOCKED, blockedIds, blockedBetween, suspendedUntil } from './safety.js';
 import { registerBibleNoteRoutes } from './bible-notes.js';
 import { registerPasswordResetRoutes, EMAIL_RE } from './password-reset.js';
@@ -436,6 +437,7 @@ registerOrderRoutes(app, { auth, isStaff, screen, directMessage });
 registerDonateRoutes(app, { auth });
 registerJobRoutes(app, { auth, isStaff, screen, directMessage });
 registerHymnRoutes(app, { auth, staffOnly });
+registerLibraryRoutes(app);
 registerBibleNoteRoutes(app, { auth, isStaff });
 registerPasswordResetRoutes(app, { wrap, sign, selfUser });
 
