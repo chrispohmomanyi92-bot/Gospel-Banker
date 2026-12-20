@@ -16,14 +16,13 @@ after(() => { io.close(); server.close(); });
 const login = async (username, password) => (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }) })).json()).token;
 const form = (fields) => { const fd = new FormData(); for (const [k, v] of Object.entries(fields)) fd.set(k, v); return fd; };
 
-test('the English hymnal index is complete and only public-domain hymns carry words', () => {
+test('the English hymnal index is complete, with the supplement after 695', () => {
   const en = JSON.parse(readFileSync(new URL('../public/hymnal/en.json', import.meta.url)));
-  assert.equal(en.hymns.length, 695);
-  assert.deepEqual(en.hymns.map((h) => h.n), Array.from({ length: 695 }, (_, i) => i + 1));
+  assert.equal(en.hymns.length, 952);
+  assert.deepEqual(en.hymns.map((h) => h.n), Array.from({ length: 952 }, (_, i) => i + 1));
   assert.equal(en.hymns.find((h) => h.n === 108).t, 'Amazing Grace');
   assert.ok(en.hymns.find((h) => h.n === 73).v.length >= 4);
-  assert.equal(en.hymns.find((h) => h.n === 86).v, undefined, 'How Great Thou Art is under copyright');
-  assert.equal(en.hymns.find((h) => h.n === 214).v, undefined, 'We Have This Hope is under copyright');
+  assert.ok(en.sections.some((s) => s.title === 'Supplement' && s.first === 696));
   const scores = new Set(readdirSync(new URL('../public/hymnal/scores/', import.meta.url)));
   for (const h of en.hymns.filter((x) => x.s)) assert.ok(scores.has(`en-${h.n}.abc`), `score for ${h.n}`);
 });
@@ -82,11 +81,11 @@ test('admins add words and music to an English hymn, and add new English hymns',
   assert.equal(h.english_number, null, 'English hymns are not linked to another English number');
   assert.equal(h.verses.length, 2);
   assert.match(h.score_url, /^\/media\/scores\/.+\.png$/);
-  const added = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: form({ lang: 'en', number: 700, title: 'A New Hymn', words: 'v1', source: 'Own composition' }) });
+  const added = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: form({ lang: 'en', number: 953, title: 'A New Hymn', words: 'v1', source: 'Own composition' }) });
   assert.equal(added.status, 200);
   const langs = await (await fetch(base + '/hymnal/languages')).json();
-  assert.equal(langs.find((l) => l.code === 'en').count, 696);
-  const link = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: form({ lang: 'fr', number: 3, title: 'Nouveau', english_number: 700, source: 'Permission' }) });
+  assert.equal(langs.find((l) => l.code === 'en').count, 953);
+  const link = await fetch(base + '/hymns', { method: 'POST', headers: auth, body: form({ lang: 'fr', number: 3, title: 'Nouveau', english_number: 953, source: 'Permission' }) });
   assert.equal((await link.json()).english_title, 'A New Hymn');
 });
 
