@@ -551,7 +551,7 @@ main#view { padding-bottom: 72px; }
 .verse-bar[hidden] { display: none; }
 
 /* Hymnal */
-.hymnal-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.hymnal-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .hymnal-tools .lang-select { flex: 1 1 200px; width: auto; }
 .hymnal-tools input { flex: 2 1 200px; min-width: 0; }
 .hymnal-about { max-width: 420px; }
