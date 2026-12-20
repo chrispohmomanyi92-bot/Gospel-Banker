@@ -80,7 +80,7 @@ function renderIndex(view, list) {
     ${group('OT', 'Old Testament')}${group('NT', 'New Testament')}
     <p class="muted small">The King James Version is in the public domain.</p></div>`;
   wireRefForm(view);
-  mountStatus($('#offlineStatus', view));
+  mountStatus($('#offlineStatus', view), 'bible');
 }
 
 function renderChapters(view, book) {

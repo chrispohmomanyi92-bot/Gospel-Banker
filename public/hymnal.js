@@ -2,6 +2,7 @@
 // (static files under /hymnal), plus hymns in other languages that moderators
 // add, each linked to its English hymn number and title.
 import { api, esc, toast, state } from './app.js';
+import { mountStatus } from './library-offline.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const LANG_KEY = 'gb_hymn_lang';
@@ -104,7 +105,9 @@ async function renderList(view, langs, lang) {
       ${isStaff() ? '<button class="btn small gold" id="addHymn">+ Add hymn</button>' : ''}<span class="np-slot"></span></div>
     <div class="hymnal-tools">${langSelect(langs, lang, 'hymnLang', { forStaff: isStaff() })}
       <input type="search" id="hymnSearch" placeholder="Number or title…" autocomplete="off" aria-label="Search hymns"></div>
+    <p class="offline-status small" id="offlineStatus" hidden></p>
     <div id="hymnList"></div></div>`;
+  mountStatus($('#offlineStatus', view), 'hymnal', { buttonOnly: true });
   const draw = (term = '') => {
     const t = term.trim().toLowerCase();
     const rows = list.filter((h) => !t || String(h.number) === t || String(h.english_number) === t || h.title.toLowerCase().includes(t) || (h.english_title || '').toLowerCase().includes(t));
