@@ -179,12 +179,25 @@ async function renderChapter(view, list, book, chapter) {
   const noted = new Set(notes.flatMap((n) => Array.from({ length: n.verse_to - n.verse_from + 1 }, (_, i) => n.verse_from + i)));
   const ref = `${book.name} ${chapter}`;
   const egwSearch = (r) => `https://egwwritings.org/search?query=${encodeURIComponent(r)}`;
+  // Bundled comments read "SDA Bible Commentary, vol. 1, p. 1081 (Letter 131, 1897)". Show both
+  // references, then one EGW Writings link that searches the comment's opening words in quotes.
+  const starterSource = (n) => {
+    const m = String(n.source || '').match(/^SDA Bible Commentary, vol\. (\d), p\. (\d+)\s*\((.*)\)\.?$/);
+    if (!m) return esc(n.source || '');
+    const words = [];
+    for (const w of String(n.text).split(/[\s—–]+/)) { if (!w || /[“”"‘’'(\[]/.test(w) || words.length === 9) break; words.push(w.replace(/[^\p{L}\p{N}]+$/u, '')); if (/[.;:?!]$/.test(w)) break; }
+    const phrase = words.length >= 4 ? `"${words.join(' ')}"` : words.join(' ');
+    // Typing a reference before the words finds nothing there, so the link searches the words alone.
+    // The results list every writing with those words by its reference (1BC 1081.2, Lt 131, 1897, par. 5).
+    return `SDA Bible Commentary, vol. ${m[1]}, p. ${m[2]} · Original: ${esc(m[3])}`
+      + ` · <a href="${egwSearch(phrase || `${m[1]}BC ${m[2]}`)}" target="_blank" rel="noopener">Find on EGW Writings ↗</a>`;
+  };
   const noteHtml = (n) => `<article class="egw-note${n.mine ? ' mine' : ''}" data-from="${n.verse_from}" data-to="${n.verse_to}">
       ${n.mine ? '<span class="mine-tag">🔒 My note · only you can see it</span>' : ''}
       <a class="egw-ref" href="#/bible/${book.id}/${chapter}?v=${n.verse_from}" data-jump="${n.verse_from}">${esc(ref)}:${span(n)}</a>
       ${n.title ? `<b class="egw-title">${esc(n.title)}</b>` : ''}
       <p>${esc(n.text)}</p>
-      <div class="muted small egw-src">${[n.source ? esc(n.source) : '', n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">${n.mine ? 'Link' : 'Read the full comment'} ↗</a>` : '',
+      <div class="muted small egw-src">${[n.starter ? starterSource(n) : n.source ? esc(n.source) : '', n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">${n.mine ? 'Link' : 'Read the full comment'} ↗</a>` : '',
         n.mine || (isStaff() && !n.starter) ? `<button type="button" class="linkbtn" data-edit="${n.id}">Edit</button>` : ''].filter(Boolean).join(' · ')}</div></article>`;
   view.innerHTML = `<div class="page bible-reader${on ? ' split' : ' narrow'}">
     <div class="row bible-top"><a href="#/bible" class="muted small" style="text-decoration:none">← Books</a><span class="spacer"></span>
