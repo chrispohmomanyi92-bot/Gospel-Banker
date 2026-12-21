@@ -172,22 +172,18 @@ async function renderChapter(view, list, book, chapter) {
   const noted = new Set(notes.flatMap((n) => Array.from({ length: n.verse_to - n.verse_from + 1 }, (_, i) => n.verse_from + i)));
   const ref = `${book.name} ${chapter}`;
   const egwSearch = (r) => `https://egwwritings.org/search?query=${encodeURIComponent(r)}`;
-  // Bundled comments read "SDA Bible Commentary, vol. 1, p. 1081 (Letter 131, 1897)". Link the
-  // commentary page and the original writing on EGW Writings; the original is found by searching
-  // the comment's opening words, which works for letters, manuscripts, periodicals and books alike.
+  // Bundled comments read "SDA Bible Commentary, vol. 1, p. 1081 (Letter 131, 1897)". Show both
+  // references, then one EGW Writings link that searches the comment's opening words in quotes.
   const starterSource = (n) => {
     const m = String(n.source || '').match(/^SDA Bible Commentary, vol\. (\d), p\. (\d+)\s*\((.*)\)\.?$/);
     if (!m) return esc(n.source || '');
     const words = [];
     for (const w of String(n.text).split(/[\s—–]+/)) { if (!w || /[“”"‘’'(\[]/.test(w) || words.length === 9) break; words.push(w.replace(/[^\p{L}\p{N}]+$/u, '')); if (/[.;:?!]$/.test(w)) break; }
     const phrase = words.length >= 4 ? `"${words.join(' ')}"` : words.join(' ');
-    // Put the reference first, then the quoted opening words: the same sentence can appear in
-    // several writings, so the reference picks the right one. EGW Writings uses short codes
-    // for letters, manuscripts and periodicals (Lt 131, 1897; Ms 78, 1901; RH February 11, 1902).
-    const orig = m[3].split(/;\s*/)[0].replace(/^Letter /, 'Lt ').replace(/^Manuscript /, 'Ms ')
-      .replace(/^The Review and Herald,? /, 'RH ').replace(/^The Signs of the Times,? /, 'ST ').replace(/^The Youth’s Instructor,? /, 'YI ');
-    return `<a href="${egwSearch(`${m[1]}BC ${m[2]} ${phrase}`)}" target="_blank" rel="noopener">SDA Bible Commentary, vol. ${m[1]}, p. ${m[2]} ↗</a>`
-      + ` · Original: <a href="${egwSearch(`${orig} ${phrase}`)}" target="_blank" rel="noopener">${esc(m[3])} ↗</a>`;
+    // Typing a reference before the words finds nothing there, so the link searches the words alone.
+    // The results list every writing with those words by its reference (1BC 1081.2, Lt 131, 1897, par. 5).
+    return `SDA Bible Commentary, vol. ${m[1]}, p. ${m[2]} · Original: ${esc(m[3])}`
+      + ` · <a href="${egwSearch(phrase || `${m[1]}BC ${m[2]}`)}" target="_blank" rel="noopener">Find on EGW Writings ↗</a>`;
   };
   const noteHtml = (n) => `<article class="egw-note${n.mine ? ' mine' : ''}" data-from="${n.verse_from}" data-to="${n.verse_to}">
       ${n.mine ? '<span class="mine-tag">🔒 My note · only you can see it</span>' : ''}
