@@ -180,9 +180,14 @@ async function renderChapter(view, list, book, chapter) {
     if (!m) return esc(n.source || '');
     const words = [];
     for (const w of String(n.text).split(/[\s—–]+/)) { if (!w || /[“”"‘’'(\[]/.test(w) || words.length === 9) break; words.push(w.replace(/[^\p{L}\p{N}]+$/u, '')); if (/[.;:?!]$/.test(w)) break; }
-    const opening = words.join(' ');
-    return `<a href="${egwSearch(`${m[1]}BC ${m[2]}`)}" target="_blank" rel="noopener">SDA Bible Commentary, vol. ${m[1]}, p. ${m[2]} ↗</a>`
-      + ` · Original: <a href="${egwSearch(words.length >= 4 ? `"${opening}"` : opening || m[3])}" target="_blank" rel="noopener">${esc(m[3])} ↗</a>`;
+    const phrase = words.length >= 4 ? `"${words.join(' ')}"` : words.join(' ');
+    // Put the reference first, then the quoted opening words: the same sentence can appear in
+    // several writings, so the reference picks the right one. EGW Writings uses short codes
+    // for letters, manuscripts and periodicals (Lt 131, 1897; Ms 78, 1901; RH February 11, 1902).
+    const orig = m[3].split(/;\s*/)[0].replace(/^Letter /, 'Lt ').replace(/^Manuscript /, 'Ms ')
+      .replace(/^The Review and Herald,? /, 'RH ').replace(/^The Signs of the Times,? /, 'ST ').replace(/^The Youth’s Instructor,? /, 'YI ');
+    return `<a href="${egwSearch(`${m[1]}BC ${m[2]} ${phrase}`)}" target="_blank" rel="noopener">SDA Bible Commentary, vol. ${m[1]}, p. ${m[2]} ↗</a>`
+      + ` · Original: <a href="${egwSearch(`${orig} ${phrase}`)}" target="_blank" rel="noopener">${esc(m[3])} ↗</a>`;
   };
   const noteHtml = (n) => `<article class="egw-note${n.mine ? ' mine' : ''}" data-from="${n.verse_from}" data-to="${n.verse_to}">
       ${n.mine ? '<span class="mine-tag">🔒 My note · only you can see it</span>' : ''}
