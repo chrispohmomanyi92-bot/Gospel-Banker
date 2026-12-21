@@ -4,7 +4,7 @@ import { renderVideos, pendingVideosHtml, videoShelfHtml } from './videos.js';
 import { renderStores, pendingStoresHtml, storeShelf } from './stores.js';
 import { renderOrders } from './orders.js';
 import { renderJobs, decorateJobCards } from './jobs.js';
-import { renderBible, lastRead, parseRef } from './bible.js';
+import { renderBible, lastRead, lastLabel, parseRef } from './bible.js';
 import { renderHymnal } from './hymnal.js';
 import { saveLibraryOffline } from './library-offline.js';
 import { membersAdminHtml, wireMembersAdmin } from './members.js';
@@ -247,7 +247,7 @@ async function renderFeed(view, kind) {
     <section class="home-sec word">
       <div class="sec-head"><h2>Word & worship</h2></div>
       <div class="word-grid">
-        <a class="word-tile bible" href="${last ? `#/bible/${last.book}/${last.chapter}` : '#/bible'}"><span class="wc-ico">📖</span><b>Holy Bible</b><span class="wt-sub">${last ? `${esc(last.name)} ${last.chapter}` : 'KJV'}</span><span class="wt-go">Read ›</span></a>
+        <a class="word-tile bible" href="${last ? `#/bible/${last.book}/${last.chapter}` : '#/bible'}"><span class="wc-ico">📖</span><b>Holy Bible</b><span class="wt-sub">${last ? esc(lastLabel(last)) : 'KJV'}</span><span class="wt-go">Read ›</span></a>
         <a class="word-tile hymnal" href="#/hymnal"><span class="wc-ico">🎵</span><b>SDA Hymnal</b><span class="wt-sub">Words & music</span><span class="wt-go">Open ›</span></a>
         <a class="word-tile egw" href="#/library/egw"><span class="wc-ico">📜</span><b>EGW Writings</b><span class="wt-sub">E. G. White</span><span class="wt-go">Open ›</span></a>
       </div>

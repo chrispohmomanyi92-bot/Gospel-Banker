@@ -25,7 +25,11 @@ async function bookText(id) {
 export function lastRead() {
   try { return JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); } catch { return null; }
 }
-const saveLast = (book, chapter, name) => { try { localStorage.setItem(LAST_KEY, JSON.stringify({ book, chapter, name })); } catch {} };
+// The last place read: book and chapter, plus (once the reader scrolls or taps) the exact spot:
+// verse at the top of the screen and how far into it (frac), the verse tapped (picked),
+// the verse the EGW commentary is showing (egwVerse) and how far the commentary box is scrolled (egwTop).
+const saveLast = (pos) => { try { localStorage.setItem(LAST_KEY, JSON.stringify(pos)); } catch {} };
+export const lastLabel = (l) => `${l.name} ${l.chapter}${l.verse > 1 ? ':' + l.verse : ''}`;
 
 // "John 3:16", "1 cor 13", "ps 23:1-6", "Gen 1" -> { book, chapter, verse }
 export async function parseRef(text) {
@@ -76,7 +80,7 @@ function renderIndex(view, list) {
     <p class="muted" style="margin-top:0">King James Version</p>
     <p class="offline-status small" id="offlineStatus" hidden></p>
     ${refForm()}
-    ${last ? `<a class="card row continue" href="#/bible/${last.book}/${last.chapter}"><span style="font-size:1.5rem">🔖</span><div style="flex:1"><b>Continue reading</b><div class="muted small">${esc(last.name)} ${last.chapter}</div></div><span>›</span></a>` : ''}
+    ${last ? `<a class="card row continue" href="#/bible/${last.book}/${last.chapter}"><span style="font-size:1.5rem">🔖</span><div style="flex:1"><b>Continue reading</b><div class="muted small">${esc(lastLabel(last))}</div></div><span>›</span></a>` : ''}
     ${group('OT', 'Old Testament')}${group('NT', 'New Testament')}
     <p class="muted small">The King James Version is in the public domain.</p></div>`;
   wireRefForm(view);
@@ -161,7 +165,10 @@ async function renderChapter(view, list, book, chapter) {
   const on = egwOn();
   const [text, notes] = await Promise.all([bookText(book.id), on ? api(`/bible-notes/${book.id}/${chapter}`).catch(() => []) : []]);
   const verses = text[chapter - 1] || [];
-  saveLast(book.id, chapter, book.name);
+  // Coming back to the chapter last read (and not to a given verse): put everything back where it was.
+  const prevPos = lastRead();
+  const resume = !verse && prevPos && prevPos.book === book.id && prevPos.chapter === chapter ? prevPos : null;
+  if (!resume) saveLast({ book: book.id, chapter, name: book.name });
   const prev = chapter > 1 ? [book.id, chapter - 1] : book.id > 1 ? [book.id - 1, list[book.id - 2].chapters] : null;
   const next = chapter < book.chapters ? [book.id, chapter + 1] : book.id < list.length ? [book.id + 1, 1] : null;
   const label = ([b, c]) => `${list[b - 1].name} ${c}`;
@@ -235,7 +242,30 @@ async function renderChapter(view, list, book, chapter) {
       ${next ? `<button type="button" class="btn small ghost" data-go="${next.dataset.from}">Next comment: verse ${next.dataset.from} ›</button>` : ''}</div></div>`;
     status.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => $(`#v${b.dataset.go}`, view)?.scrollIntoView({ block: 'start', behavior: 'smooth' })));
     $('#egwList', view).scrollTop = 0;
+    remember();
   };
+  // Remember the exact reading position on this device as the reader moves.
+  const scroller = on ? scr : view;
+  const topVerse = () => {
+    const top = scroller.getBoundingClientRect().top;
+    const first = [...scr.querySelectorAll('.verse')].find((p) => p.getBoundingClientRect().bottom > top + 1);
+    if (!first) return { verse: 1, frac: 0 };
+    const r = first.getBoundingClientRect();
+    return { verse: Number(first.dataset.v), frac: Math.round((top - r.top) / (r.height || 1) * 1000) / 1000 }; // below 0: the chapter heading is showing
+  };
+  let restoring = true; // don't save the half-drawn page while the old position is put back
+  let saveTick = false;
+  function remember() {
+    if (restoring || saveTick) return;
+    saveTick = true;
+    requestAnimationFrame(() => {
+      saveTick = false;
+      if (!view.contains(scr)) return; // left the chapter
+      const egwList = $('#egwList', view);
+      saveLast({ book: book.id, chapter, name: book.name, ...topVerse(), picked: picked || null,
+        egwVerse: shown || null, egwTop: egwList ? Math.round(egwList.scrollTop) : 0 });
+    });
+  }
   let ticking = false;
   let pinnedUntil = 0; // a tapped verse wins over the scroll position for a moment
   const onScroll = () => {
@@ -249,11 +279,27 @@ async function renderChapter(view, list, book, chapter) {
     });
   };
   if (on) scr.addEventListener('scroll', onScroll, { passive: true });
+  scroller.addEventListener('scroll', remember, { passive: true });
+  $('#egwList', view)?.addEventListener('scroll', remember, { passive: true });
 
-  if (verse) $(`#v${verse}`, view)?.scrollIntoView({ block: on ? 'start' : 'center' });
-  syncTo(verse || 1);
   let picked = verse && verse <= verses.length ? verse : null;
+  if (resume) {
+    const p = resume.verse && $(`#v${Math.min(resume.verse, verses.length)}`, view);
+    if (p) scroller.scrollTop += p.getBoundingClientRect().top - scroller.getBoundingClientRect().top + (resume.frac || 0) * p.offsetHeight;
+    if (resume.picked && resume.picked <= verses.length) {
+      picked = resume.picked;
+      $(`#v${picked}`, view).classList.add('hl');
+    }
+    pinnedUntil = Date.now() + 600; // the scroll just made must not move the commentary off its verse
+    syncTo(resume.egwVerse || picked || resume.verse || 1);
+    const egwList = $('#egwList', view);
+    if (egwList && resume.egwTop) egwList.scrollTop = resume.egwTop;
+  } else {
+    if (verse) $(`#v${verse}`, view)?.scrollIntoView({ block: on ? 'start' : 'center' });
+    syncTo(verse || 1);
+  }
   if (picked) { bar.hidden = false; $('b', bar).textContent = `${book.name} ${chapter}:${picked}`; }
+  setTimeout(() => { restoring = false; remember(); }, 700);
   $('.scripture', view).onclick = (e) => {
     const p = e.target.closest('.verse');
     if (!p) return;
@@ -261,6 +307,7 @@ async function renderChapter(view, list, book, chapter) {
     picked = p.classList.toggle('hl') ? Number(p.dataset.v) : null;
     bar.hidden = !picked;
     if (picked) { $('b', bar).textContent = `${book.name} ${chapter}:${picked}`; pinnedUntil = Date.now() + 800; shown = null; syncTo(picked); }
+    remember();
   };
   view.querySelectorAll('[data-jump]').forEach((a) => (a.onclick = (e) => {
     e.preventDefault();
