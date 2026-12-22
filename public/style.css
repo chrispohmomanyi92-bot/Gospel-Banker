@@ -791,4 +791,11 @@ table.members select { padding: 4px 6px; font-size: .85rem; }
 .hymn-page .stanza p { font-family: var(--hymn-font, Georgia, "Times New Roman", serif); font-size: calc(1.08rem * var(--hymn-fs, 1)); }
 .hymn-page .stanza .sn { transform: scale(min(var(--hymn-fs, 1), 1.4)); transform-origin: top center; }
 .hymn-page .aa-btn { flex: none; }
+.find-btn { display: inline-grid; place-items: center; margin-right: 6px; }
+dialog.hymn-find { min-height: 60dvh; }
+.hymn-find .hf-input { width: 100%; font-size: 1rem; margin: 4px 0 10px; }
+.hymn-find .hf-hint { text-align: center; padding: 18px 8px; }
+.hymn-find .hymn-row.here { background: var(--gold-soft); }
+.hymn-find .hf-line { font-size: .82rem; color: var(--muted); font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hymn-find .hf-line b { color: var(--ink); font-weight: 700; }
 .rs-theme { margin-bottom: 0; }
