@@ -165,7 +165,7 @@ async function renderHymn(view, langs, lang, number) {
       : 'No words were added for this hymn yet.'}</p></div>`;
   view.innerHTML = `<div class="page narrow hymn-page">
     <div class="row"><a href="#/hymnal/${lang}" class="muted small" style="text-decoration:none">← ${esc(info.native)} hymnal</a><span class="spacer"></span>
-      ${isStaff() ? `<button class="btn small ghost" id="editHymn">${lang === 'en' && !h.id ? '+ Add words / music' : 'Edit'}</button>` : ''}<button type="button" class="aa-btn" id="hymnStyle" aria-label="Text size, font and dark mode">Aa</button><span class="np-slot"></span></div>
+      ${isStaff() ? `<button type="button" class="aa-btn find-btn" id="editHymn" aria-label="${lang === 'en' && !h.id ? 'Add words or music' : 'Edit hymn'}" title="${lang === 'en' && !h.id ? 'Add words or music' : 'Edit hymn'}">${EDIT_ICON}</button>` : ''}<button type="button" class="aa-btn find-btn" id="hymnFind" aria-label="Search hymns" title="Search hymns">${FIND_ICON}</button><button type="button" class="aa-btn" id="hymnStyle" aria-label="Text size, font and dark mode">Aa</button><span class="np-slot"></span></div>
     <div class="hymn-head"><span class="hymn-num">${h.number}</span><div><h2>${esc(h.title)}</h2>
       ${section ? `<div class="muted small">${esc(section)}</div>` : ''}
       ${h.english_number ? `<a class="en-ref" href="#/hymnal/en/${h.english_number}">🇬🇧 English #${h.english_number} · ${esc(h.english_title || '')}</a>` : ''}</div></div>
@@ -192,6 +192,7 @@ async function renderHymn(view, langs, lang, number) {
   const page = $('.hymn-page', view);
   applyHymnStyle(page);
   $('#hymnStyle', view).onclick = () => hymnStyleSheet(page);
+  $('#hymnFind', view).onclick = () => hymnSearchSheet(lang, info, number);
   if (slideIn) { page.classList.add('slide-in-' + slideIn); slideIn = null; }
   keyNav = { prev: link(prevH), next: link(nextH) };
   swipeNav(page, keyNav);
@@ -238,6 +239,83 @@ function hymnStyleSheet(page) {
   document.body.append(dlg); dlg.showModal();
   dlg.onclose = () => dlg.remove();
   dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
+}
+
+// ---------- Search from an open hymn: by number, title or a line of the words ----------
+const EDIT_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>';
+const FIND_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
+// Lower case, no accents or punctuation, so "Holy holy" finds "Holy, holy, holy!".
+const fold = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const searchCache = new Map();
+async function searchableHymns(lang) {
+  if (searchCache.has(lang)) return searchCache.get(lang);
+  let rows;
+  if (lang === 'en') {
+    await englishHymnal();
+    const words = new Map(english.hymns.map((h) => [h.n, [...(h.v || []), h.r || ''].filter(Boolean).join('\n')]));
+    rows = (await englishList()).map((h) => ({ number: h.number, title: h.title, words: words.get(h.number) || '' }));
+    // Words an admin typed in the app for an English hymn are searched too.
+    const added = await api('/hymns?lang=en&words=1').catch(() => []);
+    for (const a of added) { const r = rows.find((x) => x.number === a.number); if (r && a.words) r.words = a.words; }
+  } else {
+    rows = await api(`/hymns?lang=${lang}&words=1`).catch(() => api('/hymns?lang=' + lang));
+  }
+  const list = rows.map((h) => ({ ...h, fTitle: fold(h.title), fEn: fold(h.english_title), lines: String(h.words || '').split('\n').map((l) => [l.trim(), fold(l)]).filter((l) => l[1]) }));
+  searchCache.set(lang, list);
+  return list;
+}
+function findHymns(list, term) {
+  const t = fold(term);
+  if (!t) return [];
+  const num = /^\d+$/.test(t) ? Number(t) : null;
+  const out = [];
+  for (const h of list) {
+    let rank = 9, line = '';
+    if (num !== null && (h.number === num || h.english_number === num)) rank = 0;
+    else if (h.fTitle.startsWith(t)) rank = 1;
+    else if (h.fTitle.includes(t) || h.fEn.includes(t)) rank = 2;
+    else if (num === null) {
+      // Several words may run across two lines of a stanza, so lines are also tried in pairs.
+      const i = h.lines.findIndex((l) => l[1].includes(t));
+      const j = i >= 0 ? -1 : h.lines.findIndex((l, k) => h.lines[k + 1] && (l[1] + ' ' + h.lines[k + 1][1]).includes(t));
+      if (i >= 0) { rank = 3; line = h.lines[i][0]; }
+      else if (j >= 0) { rank = 3; line = `${h.lines[j][0]} / ${h.lines[j + 1][0]}`; }
+    }
+    if (rank < 9) out.push({ h, rank, line });
+  }
+  return out.sort((a, b) => a.rank - b.rank || a.h.number - b.h.number).slice(0, 60);
+}
+// Shows the matching part of a line in bold (matched loosely, ignoring accents and punctuation).
+function markLine(line, term) {
+  const words = fold(term).split(' ').filter(Boolean);
+  return words.reduce((html, w) => html.replace(new RegExp(`(${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'), '<b>$1</b>'), esc(line));
+}
+function hymnSearchSheet(lang, info, current) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'sheet hymn-find';
+  dlg.innerHTML = `<div class="sheet-head"><h3>🔍 Search ${esc(info?.native || '')} hymns</h3><button class="btn small ghost" type="button" data-close>Close</button></div>
+    <input type="search" class="hf-input" placeholder="Number, title or words…" autocomplete="off" enterkeyhint="search" aria-label="Search hymns by number, title or words">
+    <div class="hf-results" aria-live="polite"><p class="muted small hf-hint">Type a hymn number, part of its title, or a line you remember from the words.</p></div>`;
+  document.body.append(dlg); dlg.showModal();
+  dlg.onclose = () => dlg.remove();
+  dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
+  $('[data-close]', dlg).onclick = () => dlg.close();
+  const input = $('.hf-input', dlg), out = $('.hf-results', dlg);
+  let list = null;
+  const draw = () => {
+    const term = input.value;
+    if (!fold(term)) { out.innerHTML = '<p class="muted small hf-hint">Type a hymn number, part of its title, or a line you remember from the words.</p>'; return; }
+    if (!list) { out.innerHTML = '<p class="muted small hf-hint">Loading…</p>'; return; }
+    const found = findHymns(list, term);
+    out.innerHTML = found.length ? `<div class="card hymn-list">${found.map(({ h, line }) => `<a class="hymn-row${h.number === current ? ' here' : ''}" href="#/hymnal/${lang}/${h.number}">
+        <span class="hn">${h.number}</span><span class="ht"><b>${esc(h.title)}</b>${line ? `<span class="hf-line">${markLine(line, term)}</span>` : ''}</span></a>`).join('')}</div>`
+      : '<div class="empty small-empty"><b>No hymn matches that</b><p>Try fewer words, or a different line.</p></div>';
+  };
+  out.onclick = (e) => { if (e.target.closest('a.hymn-row')) dlg.close(); };
+  input.oninput = draw;
+  input.onkeydown = (e) => { if (e.key === 'Enter') { const a = $('a.hymn-row', out); if (a) { e.preventDefault(); location.hash = a.getAttribute('href'); dlg.close(); } } };
+  searchableHymns(lang).then((l) => { list = l; draw(); }).catch(() => { out.innerHTML = '<p class="muted small hf-hint">Could not load the hymns. Check your connection.</p>'; });
+  input.focus();
 }
 
 // ---------- Moving between hymns: swipe, arrow keys and the number pad ----------

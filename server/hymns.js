@@ -108,7 +108,10 @@ export function registerHymnRoutes(app, { auth, staffOnly }) {
     if (!isLang(lang)) return res.status(400).json({ error: 'Unknown language.' });
     res.json(q('SELECT * FROM hymns WHERE lang = ? ORDER BY number').all(lang).map((h) => {
       const s = shape(h);
-      return { id: s.id, number: s.number, title: s.title, english_number: s.english_number, english_title: s.english_title, has_words: s.verses.length > 0, has_score: Boolean(s.score_url) };
+      const row = { id: s.id, number: s.number, title: s.title, english_number: s.english_number, english_title: s.english_title, has_words: s.verses.length > 0, has_score: Boolean(s.score_url) };
+      // ?words=1 adds the words, for searching a hymnal by a line of a hymn (also offline, once saved).
+      if (req.query.words) row.words = [...s.verses, s.refrain || ''].filter(Boolean).join('\n');
+      return row;
     }));
   });
 
