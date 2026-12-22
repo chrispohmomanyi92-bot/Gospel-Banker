@@ -1,7 +1,7 @@
 // King James Version Bible reader. The text (public domain) is served as static
 // files, one per book, so chapters you have read stay available offline.
 import { api, esc, toast, state } from './app.js';
-import { mountStatus } from './library-offline.js';
+import { mountStatus, offlineNotes, saveNotesOffline } from './library-offline.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const BASE = '/bible/kjv';
@@ -159,11 +159,19 @@ function styleSheet(view, onChange) {
 }
 const span = (n) => (n.verse_to > n.verse_from ? `${n.verse_from}–${n.verse_to}` : `${n.verse_from}`);
 
+// EGW comments for a chapter: from the server, or from the copy saved on the phone when offline.
+async function chapterNotes(book, chapter) {
+  if (navigator.onLine) {
+    try { return await api(`/bible-notes/${book}/${chapter}`); } catch {}
+  }
+  return (await offlineNotes(book, chapter)) || [];
+}
+
 async function renderChapter(view, list, book, chapter) {
   const verse = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('v')) || null;
   view.innerHTML = '<div class="page narrow"><div class="empty">Opening…</div></div>';
   const on = egwOn();
-  const [text, notes] = await Promise.all([bookText(book.id), on ? api(`/bible-notes/${book.id}/${chapter}`).catch(() => []) : []]);
+  const [text, notes] = await Promise.all([bookText(book.id), on ? chapterNotes(book.id, chapter) : []]);
   const verses = text[chapter - 1] || [];
   // Coming back to the chapter last read (and not to a given verse): put everything back where it was.
   const prevPos = lastRead();
@@ -414,12 +422,12 @@ function noteDialog(book, chapter, n, done) {
   const del = $('#delNote', dlg);
   if (del) del.onclick = async () => {
     if (!confirm(n.mine ? 'Delete your note?' : 'Delete this comment for everyone?')) return;
-    try { await api('/bible-notes/' + n.id, { method: 'DELETE' }); dlg.close(); done(); } catch (err) { toast(err.message, true); }
+    try { await api('/bible-notes/' + n.id, { method: 'DELETE' }); dlg.close(); done(); saveNotesOffline(); } catch (err) { toast(err.message, true); }
   };
   form.onsubmit = async (e) => {
     e.preventDefault();
     const body = { ...Object.fromEntries(new FormData(e.target)), book: book.id, chapter, shared: isShared() };
-    try { await api(saved ? '/bible-notes/' + n.id : '/bible-notes', { method: saved ? 'PUT' : 'POST', body }); dlg.close(); done(); toast(isShared() ? 'Comment saved for everyone.' : 'Note saved. Only you can see it.'); } catch (err) { toast(err.message, true); }
+    try { await api(saved ? '/bible-notes/' + n.id : '/bible-notes', { method: saved ? 'PUT' : 'POST', body }); dlg.close(); done(); saveNotesOffline(); toast(isShared() ? 'Comment saved for everyone.' : 'Note saved. Only you can see it.'); } catch (err) { toast(err.message, true); }
   };
 }
 

@@ -1,4 +1,4 @@
-// Saves the whole KJV Bible and the hymnal (words, sheet music, and the hymns
+// Saves the whole KJV Bible, the EGW Bible commentary and the hymnal (words, sheet music, and the hymns
 // moderators added in other languages) on the phone, so they open without
 // internet. Runs quietly in the background after sign-in. The files go into the
 // service worker's "gospel-banker-library" cache (see sw.js).
@@ -7,6 +7,9 @@ import { state } from './app.js';
 const LIBRARY = 'gospel-banker-library';
 const STATUS_KEY = 'gb_library_offline';
 const REFRESH_MS = 12 * 60 * 60 * 1000; // look for newly added hymns twice a day
+// EGW commentary (bundled vols. 1-7 + comments admins added + the reader's own notes), one file.
+export const NOTES_URL = '/api/bible-notes/all';
+const NOTES_KEY = 'gb_egw_offline';
 
 let running = null;
 const listeners = new Set();
@@ -91,15 +94,45 @@ async function run() {
   // Sheet music pictures/PDFs that moderators uploaded.
   await pool(scores, 3, async (url) => { try { if (!(await cache.match(url))) await cache.add(url); } catch { failed++; } });
   await pool(bibleFiles, 4, saveFile);
+  if (!(await saveNotesOffline())) failed++;
   // If anything failed (weak signal), try again next time the app opens online.
   setStatus({ savedAt: Date.now(), incomplete: failed > 0 });
+}
+
+// Saves (or refreshes) the EGW commentary file. Also called after a reader adds,
+// edits or deletes a note, so the offline copy matches what they see online.
+export async function saveNotesOffline() {
+  if (!('caches' in window) || !state.token) return false;
+  try {
+    const res = await authed(NOTES_URL);
+    if (!res.ok) return false;
+    await (await caches.open(LIBRARY)).put(NOTES_URL, res);
+    try { localStorage.setItem(NOTES_KEY, String(Date.now())); } catch {}
+    return true;
+  } catch { return false; }
+}
+
+// EGW comments for one chapter from the saved copy (null if it was never saved).
+export async function offlineNotes(book, chapter) {
+  if (!('caches' in window)) return null;
+  try {
+    const hit = await caches.match(NOTES_URL, { ignoreVary: true });
+    if (!hit) return null;
+    return (await hit.json()).filter((n) => n.book === book && n.chapter === chapter)
+      .sort((a, b) => a.verse_from - b.verse_from || a.verse_to - b.verse_to);
+  } catch { return null; }
 }
 
 // Start saving (or refreshing) unless it was done recently.
 export function saveLibraryOffline({ force = false } = {}) {
   if (!('caches' in window) || !navigator.onLine || !state.token) return Promise.resolve();
   const s = libraryStatus();
-  if (!force && s?.savedAt && !s.incomplete && Date.now() - s.savedAt < REFRESH_MS) return Promise.resolve();
+  if (!force && s?.savedAt && !s.incomplete && Date.now() - s.savedAt < REFRESH_MS) {
+    // Bible and hymnal are already saved: just add the commentary if this phone doesn't have it yet.
+    let notesAt = 0;
+    try { notesAt = Number(localStorage.getItem(NOTES_KEY)) || 0; } catch {}
+    return notesAt ? Promise.resolve() : saveNotesOffline();
+  }
   if (!running) {
     running = run().catch(() => setStatus({ savedAt: s?.savedAt || null })).finally(() => { running = null; });
   }
