@@ -49,6 +49,13 @@ export function notesFor(book, chapter, userId) {
 export function registerBibleNoteRoutes(app, { auth, isStaff }) {
   const q = (sql) => db.prepare(sql);
 
+  // Every comment the reader can see (bundled EGW commentary, shared comments, their own notes),
+  // in one file, so the app can keep it on the phone and show it without internet.
+  app.get('/api/bible-notes/all', auth, (req, res) => {
+    const rows = db.prepare(`SELECT ${COLS} FROM bible_notes WHERE private_to IS NULL OR private_to = ?`).all(req.user.id).map(shape);
+    res.set('cache-control', 'no-cache').json([...STARTER_NOTES, ...rows]);
+  });
+
   app.get('/api/bible-notes/:book/:chapter', auth, (req, res) => {
     res.json(notesFor(Number(req.params.book), Number(req.params.chapter), req.user.id));
   });
