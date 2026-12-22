@@ -156,7 +156,8 @@ const AUDIO_DIR = join(MEDIA_DIR, 'audio');
 const FILE_DIR = join(MEDIA_DIR, 'files');
 const TMP_DIR = join(MEDIA_DIR, 'tmp'); // uploads still arriving in pieces
 for (const d of [VIDEO_DIR, THUMB_DIR, AUDIO_DIR, FILE_DIR, TMP_DIR]) mkdirSync(d, { recursive: true });
-const MAX_MB = Number(process.env.MAX_VIDEO_MB || 500);
+const MAX_MB = Number(process.env.MAX_VIDEO_MB || 2048);
+const MAX_TEXT = MAX_MB >= 1024 ? `${+(MAX_MB / 1024).toFixed(1)} GB` : `${MAX_MB} MB`; // "2 GB"
 const DIRS = { video: VIDEO_DIR, audio: AUDIO_DIR, file: FILE_DIR };
 const URL_DIR = { video: 'videos', audio: 'audio', file: 'files' };
 
@@ -403,7 +404,7 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
     const size = Number(req.body?.size);
     if (!classifyUpload(mime, name)) return res.status(400).json({ error: 'That kind of file is not supported. Upload a video (MP4, MOV), audio (MP3, M4A, WAV) or a document (PDF, Word, PowerPoint, EPUB).' });
     if (!Number.isInteger(size) || size <= 0) return res.status(400).json({ error: 'That file looks empty.' });
-    if (size > MAX_MB * 1024 * 1024) return res.status(400).json({ error: `Uploads can be up to ${MAX_MB} MB.` });
+    if (size > MAX_MB * 1024 * 1024) return res.status(400).json({ error: `Uploads can be up to ${MAX_TEXT}.` });
     const id = randomBytes(16).toString('hex');
     writeFileSync(partPath(id), '');
     q('INSERT INTO upload_sessions (id, user_id, name, mime, size) VALUES (?, ?, ?, ?, ?)').run(id, req.user.id, name, mime, size);
@@ -439,7 +440,7 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
       // missing title or topic doesn't cost the person their upload.
       const session = !vfile && req.body?.upload_id ? q('SELECT * FROM upload_sessions WHERE id = ? AND user_id = ?').get(String(req.body.upload_id), req.user.id) : null;
       const fail = (status, error) => { removeFiles(session ? null : vfile?.path, tfile?.path); res.status(status).json({ error }); };
-      if (err) return fail(400, err.code === 'LIMIT_FILE_SIZE' ? `Uploads can be up to ${MAX_MB} MB.` : err.message);
+      if (err) return fail(400, err.code === 'LIMIT_FILE_SIZE' ? `Uploads can be up to ${MAX_TEXT}.` : err.message);
       if (req.body?.upload_id && !session) return fail(404, 'That upload has expired. Please choose the file again.');
       if (session) {
         if (partSize(session.id) !== session.size) return fail(400, 'The file has not finished uploading yet.');
