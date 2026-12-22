@@ -125,3 +125,14 @@ test('a reader\'s own Bible notes are private; admin comments are shared', async
   assert.equal((await fetch(base + '/bible-notes/' + shared.id, { method: 'DELETE', headers: h(ann) })).status, 403, 'members cannot delete shared comments');
   assert.equal((await fetch(base + '/bible-notes/' + note.id, { method: 'DELETE', headers: h(ann) })).status, 200);
 });
+
+test('the hymn list can include the words, for searching by a line', async () => {
+  const token = await login('admin', 'changeme123');
+  const h = { authorization: 'Bearer ' + token };
+  const add = await fetch(base + '/hymns', { method: 'POST', headers: h, body: form({ lang: 'sw', number: '901', title: 'Wimbo wa Jaribio', words: 'Bwana ni mchungaji wangu\nsitapungukiwa\n\nMstari wa pili', source: 'Test, used with permission' }) });
+  assert.ok(add.ok, await add.clone().text());
+  const plain = await (await fetch(base + '/hymns?lang=sw', { headers: h })).json();
+  assert.equal(plain.find((x) => x.number === 901).words, undefined);
+  const withWords = await (await fetch(base + '/hymns?lang=sw&words=1', { headers: h })).json();
+  assert.match(withWords.find((x) => x.number === 901).words, /mchungaji wangu[\s\S]*Mstari wa pili/);
+});
