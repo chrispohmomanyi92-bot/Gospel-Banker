@@ -699,62 +699,113 @@ async function renderUpload(view) {
         <label class="field"><span>YouTube link</span><input type="url" name="yturl" inputmode="url" placeholder="Paste the link, e.g. https://youtu.be/…" autocomplete="off"></label>
         <div id="ytPreview" class="muted small" style="margin:-4px 0 12px"></div>
       </div>
-      <label class="dropzone" id="drop"><input type="file" name="media" accept="${ACCEPT}" required hidden>
-        <div id="dropText">📁 Tap to choose a file<br><span class="muted small">🎬 Video (MP4, MOV) · 🎧 Audio (MP3, M4A, WAV) · 📄 PDF, Word, PowerPoint, EPUB</span></div></label>
+      <label class="dropzone" id="drop"><input type="file" name="media" accept="${ACCEPT}" multiple required hidden>
+        <div id="dropText">📁 Tap to choose a file, or several at once<br><span class="muted small">🎬 Video (MP4, MOV) · 🎧 Audio (MP3, M4A, WAV) · 📄 PDF, Word, PowerPoint, EPUB</span></div></label>
       <div id="preview" hidden style="margin:12px 0"><div class="row" style="align-items:flex-start;gap:12px">
         <div id="thumbBox" style="width:160px;aspect-ratio:16/9;border-radius:8px;background:var(--brand);display:grid;place-items:center;font-size:2rem;overflow:hidden;flex:none"></div>
         <div class="small"><div id="fileInfo"></div><label class="btn small ghost" style="margin-top:6px;display:inline-block"><span id="thumbLabel">Change thumbnail</span><input type="file" id="thumbPick" accept="image/jpeg,image/png,image/webp" hidden></label></div></div></div>
-      <label class="field"><span>Title</span><input type="text" name="title" maxlength="120" required></label>
+      <div id="manyList" hidden style="margin:12px 0"></div>
+      <label class="field" id="titleField"><span>Title</span><input type="text" name="title" maxlength="120" required></label>
       <label class="field"><span>Preacher, author or artist (optional)</span><input type="text" name="speaker" maxlength="80" list="speakerList" placeholder="e.g. Pr. Mark Finley, Heritage Singers, Ellen G. White">
         <datalist id="speakerList">${speakers.map((s) => `<option value="${esc(s.name)}">`).join('')}</datalist></label>
       <div class="field"><span>Topics</span><div id="topicPick"></div></div>
       <label class="field"><span>Description</span><textarea name="description" placeholder="What is it about? Church, event, Bible texts…"></textarea></label>
-      <div id="progress" hidden style="margin-bottom:12px"><div class="bar"><div id="barFill"></div></div><div class="muted small" id="pctText"></div>
-        <div class="muted small">You can keep using the app while it uploads. If the connection drops it carries on by itself. If the app is closed, choose the same file again to continue where it stopped.</div></div>
       <div id="upError" class="card" hidden style="border-color:var(--danger,#b3261e);color:var(--danger,#b3261e);margin-bottom:12px"></div>
-      <button class="btn gold" id="upBtn" style="width:100%">${staff ? 'Publish' : 'Upload for review'}</button></form></div>`;
+      <button class="btn gold" id="upBtn" style="width:100%">${staff ? 'Publish' : 'Upload for review'}</button></form>
+    <div class="card up-list" id="upList" hidden style="margin-top:12px"></div></div>`;
   const topics = topicPicker($('#topicPick'), allTopics);
-  let thumbBlob = null, duration = 0, kind = 'video';
+  // The chosen files. One file: the usual preview with thumbnail and title field.
+  // Several: a list with a title box for each; speaker, topics and description are shared.
+  let picked = [];
   const fileInput = $('input[name=media]');
+  const form0 = $('#upForm');
+  const label = () => `${staff ? 'Publish' : 'Upload for review'}${picked.length > 1 ? ` ${picked.length} uploads` : picked[0] ? ' ' + kindOf(picked[0].kind).one : ''}`;
   const showThumb = (blob) => { $('#thumbBox').innerHTML = `<img src="${URL.createObjectURL(blob)}" alt="Thumbnail" style="width:100%;height:100%;object-fit:cover">`; };
-  fileInput.onchange = async () => {
-    const f = fileInput.files[0];
-    if (!f) return;
-    kind = detectKind(f);
-    thumbBlob = null; duration = 0;
-    $('#dropText').innerHTML = `${kindOf(kind).icon} ${esc(f.name)}<br><span class="muted small">Tap to choose a different file</span>`;
-    const title = $('input[name=title]');
-    if (!title.value) title.value = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+  const resumeNote = async (p, el) => {
+    const id = savedUploadId(p.file);
+    const st = id && await api('/uploads/' + id).catch(() => null);
+    if (st && st.received > 0 && el.isConnected) el.textContent += ` · ${Math.floor((st.received / st.size) * 100)}% already uploaded, it will carry on from there`;
+  };
+  const sizeInfo = (p) => `${kindOf(p.kind).one[0].toUpperCase() + kindOf(p.kind).one.slice(1)} · ${(p.file.size / 1048576).toFixed(1)} MB${p.duration ? ' · ' + fmtDuration(p.duration) : ''}`;
+  const drawMany = () => {
+    $('#manyList').innerHTML = `<div class="small muted" style="margin-bottom:6px">${picked.length} files. Check each title; the preacher, topics and description below are used for all of them.</div>` +
+      picked.map((p, i) => `<div class="many-row" data-i="${i}"><div class="many-thumb">${p.thumbBlob ? `<img src="${URL.createObjectURL(p.thumbBlob)}" alt="">` : kindOf(p.kind).icon}</div>
+        <div style="flex:1;min-width:0"><input type="text" maxlength="120" value="${esc(p.title)}" aria-label="Title" required><div class="muted small" data-info>${esc(sizeInfo(p))}</div></div>
+        <button class="btn small ghost" type="button" data-rm title="Leave this one out">✕</button></div>`).join('');
+    picked.forEach((p, i) => resumeNote(p, $(`.many-row[data-i="${i}"] [data-info]`)));
+  };
+  const reset = () => {
+    picked = []; fileInput.value = '';
+    form0.title.value = ''; form0.description.value = '';
+    $('#preview').hidden = true; $('#manyList').hidden = true; $('#titleField').hidden = false; form0.title.required = true;
+    $('#dropText').innerHTML = `📁 Tap to choose more files<br><span class="muted small">The preacher and topics are kept for the next upload</span>`;
+    $('#upBtn').textContent = label(); $('#upBtn').disabled = false;
+  };
+  $('#manyList').onclick = (e) => {
+    const b = e.target.closest('[data-rm]');
+    if (!b) return;
+    picked.splice(Number(b.closest('.many-row').dataset.i), 1);
+    if (picked.length === 1) { const p = picked[0]; showOne(p); } else if (!picked.length) reset(); else drawMany();
+    $('#upBtn').textContent = label();
+  };
+  $('#manyList').oninput = (e) => { const r = e.target.closest('.many-row'); if (r) picked[Number(r.dataset.i)].title = e.target.value; };
+  const showOne = (p) => {
+    $('#manyList').hidden = true; $('#titleField').hidden = false; form0.title.required = true;
+    $('#dropText').innerHTML = `${kindOf(p.kind).icon} ${esc(p.file.name)}<br><span class="muted small">Tap to choose a different file</span>`;
+    if (!form0.title.value) form0.title.value = p.title;
     $('#preview').hidden = false;
-    $('#thumbBox').textContent = kind === 'audio' ? '🎧' : kind === 'file' ? '📄' : '⏳';
-    $('#thumbLabel').textContent = kind === 'video' ? 'Change thumbnail' : 'Add a cover picture';
-    if (kind === 'video') { const r = await captureThumb(f); thumbBlob = r.blob; duration = r.duration; if (thumbBlob) showThumb(thumbBlob); else $('#thumbBox').textContent = '🎬'; }
-    else if (kind === 'audio') duration = await audioDuration(f);
-    $('#fileInfo').textContent = `${kindOf(kind).one[0].toUpperCase() + kindOf(kind).one.slice(1)} · ${(f.size / 1048576).toFixed(1)} MB${duration ? ' · ' + fmtDuration(duration) : ''}`;
-    $('#upBtn').textContent = `${staff ? 'Publish' : 'Upload for review'} ${kindOf(kind).one}`;
+    $('#thumbLabel').textContent = p.kind === 'video' ? 'Change thumbnail' : 'Add a cover picture';
+    if (p.thumbBlob) showThumb(p.thumbBlob); else $('#thumbBox').textContent = p.kind === 'audio' ? '🎧' : p.kind === 'file' ? '📄' : '🎬';
+    $('#fileInfo').textContent = sizeInfo(p);
+    resumeNote(p, $('#fileInfo'));
+  };
+  fileInput.onchange = async () => {
+    const files = [...fileInput.files];
+    if (!files.length) return;
+    picked = files.map((file) => ({ file, kind: detectKind(file), title: file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim(), thumbBlob: null, duration: 0 }));
+    $('#upBtn').textContent = label();
+    if (picked.length === 1) {
+      $('#thumbBox').textContent = picked[0].kind === 'video' ? '⏳' : '';
+      $('#preview').hidden = false; $('#manyList').hidden = true;
+    } else {
+      $('#preview').hidden = true; $('#titleField').hidden = true; form0.title.required = false;
+      $('#manyList').hidden = false;
+      $('#dropText').innerHTML = `📁 ${picked.length} files chosen<br><span class="muted small">Tap to choose different files</span>`;
+      drawMany();
+    }
+    // Thumbnails and lengths, one file at a time so a phone isn't overloaded.
+    const batch = picked;
+    for (const p of batch) {
+      if (p.kind === 'video') { const r = await captureThumb(p.file); p.thumbBlob = r.blob; p.duration = r.duration; }
+      else if (p.kind === 'audio') p.duration = await audioDuration(p.file);
+      if (picked !== batch) return; // a different choice was made meanwhile
+      // Fill in just this row, so a title being typed isn't disturbed.
+      const row = picked.length > 1 && $(`.many-row[data-i="${picked.indexOf(p)}"]`);
+      if (row) {
+        if (p.thumbBlob) $('.many-thumb', row).innerHTML = `<img src="${URL.createObjectURL(p.thumbBlob)}" alt="">`;
+        if (p.duration) { const info = $('[data-info]', row); info.textContent = sizeInfo(p); resumeNote(p, info); }
+      }
+    }
+    if (picked.length === 1 && picked === batch) showOne(picked[0]);
   };
   $('#thumbPick').onchange = (e) => {
     const f = e.target.files[0];
-    if (f) { thumbBlob = f; showThumb(f); }
+    if (f && picked[0]) { picked[0].thumbBlob = f; showThumb(f); }
   };
-  $('#upForm').onsubmit = (e) => {
+  form0.onsubmit = (e) => {
     e.preventDefault();
+    if (!picked.length) { toast('Please choose a file.', true); return; }
     if (!topics.count()) { toast('Please pick at least one topic.', true); topics.focus(); return; }
-    if (activeUpload) { toast('Another upload is still going. Please wait for it to finish.', true); return; }
-    const form = e.target;
-    const fields = { title: form.title.value, speaker: form.speaker.value, description: form.description.value, topics: JSON.stringify(topics.get()), duration: String(duration || 0) };
-    $('#upBtn').disabled = true; $('#upError').hidden = true;
-    startUpload({ file: fileInput.files[0], fields, thumbBlob, what: kindOf(kind).one });
-  };
-  // Show a partly uploaded file as such, so people know it will carry on.
-  const oldChange = fileInput.onchange;
-  fileInput.onchange = async () => {
-    await oldChange();
-    const f = fileInput.files[0];
-    const id = f && savedUploadId(f);
-    if (!id) return;
-    const st = await api('/uploads/' + id).catch(() => null);
-    if (st && st.received > 0) $('#fileInfo').textContent += ` · ${Math.floor((st.received / st.size) * 100)}% already uploaded, it will carry on from there`;
+    if (picked.length > 1 && picked.some((p) => !p.title.trim())) { toast('Please give every file a title.', true); return; }
+    const shared = { speaker: form0.speaker.value, description: form0.description.value, topics: JSON.stringify(topics.get()) };
+    let added = 0;
+    for (const p of picked) {
+      const title = picked.length === 1 ? form0.title.value : p.title;
+      if (startUpload({ file: p.file, fields: { ...shared, title, duration: String(p.duration || 0) }, thumbBlob: p.thumbBlob, what: kindOf(p.kind).one })) added++;
+    }
+    if (!added) toast('That file is already uploading.', true);
+    else toast(added > 1 ? `${added} uploads started` : 'Upload started. You can add another one now.');
+    reset();
   };
   // ----- YouTube link mode -----
   const form = $('#upForm');
@@ -763,9 +814,9 @@ async function renderUpload(view) {
     ytMode = yt;
     view.querySelectorAll('.up-mode a').forEach((a) => a.classList.toggle('active', (a.dataset.mode === 'yt') === yt));
     $('#ytBox').hidden = !yt; $('#drop').hidden = yt; if (yt) $('#preview').hidden = true;
-    fileInput.required = !yt; form.yturl.required = yt;
-    $('#progress').hidden = true;
-    $('#upBtn').textContent = yt ? (staff ? 'Publish YouTube video' : 'Add for review') : `${staff ? 'Publish' : 'Upload for review'}${fileInput.files[0] ? ' ' + kindOf(kind).one : ''}`;
+    fileInput.required = !yt && !picked.length; form.yturl.required = yt;
+    $('#titleField').hidden = !yt && picked.length > 1; $('#manyList').hidden = yt || picked.length < 2; form.title.required = yt || picked.length < 2;
+    $('#upBtn').textContent = yt ? (staff ? 'Publish YouTube video' : 'Add for review') : label();
     if (yt) form.yturl.focus();
   };
   view.querySelectorAll('.up-mode a').forEach((a) => a.onclick = (e) => { e.preventDefault(); history.replaceState(null, '', a.getAttribute('href')); setMode(a.dataset.mode === 'yt'); });
@@ -802,7 +853,7 @@ async function renderUpload(view) {
     }
   }, true);
   if (new URLSearchParams(location.hash.split('?')[1] || '').get('yt')) setMode(true);
-  if (activeUpload) showProgress();
+  if (uploads.length) showProgress();
 }
 
 // Same rules as the server: watch?v=, youtu.be/, shorts/, live/, embed/ links or a bare id.
@@ -822,7 +873,12 @@ function youtubeIdOf(input) {
 // is retried until it gets through; if the app closes, choosing the same file
 // again carries on from what the server already has. The upload keeps going
 // while you move around the app, with a small progress bar at the bottom.
-let activeUpload = null;
+// Several uploads can go at once: up to MAX_AT_ONCE send together (each over its own
+// connection, which on a slow mobile link often adds up to more than one alone),
+// the rest wait their turn.
+const uploads = [];
+const MAX_AT_ONCE = 3;
+const busyUploads = () => uploads.filter((u) => !u.done && !u.error);
 const fileKey = (f) => `gb_upload_${f.name}_${f.size}_${f.lastModified}`;
 const savedUploadId = (f) => { try { return localStorage.getItem(fileKey(f)); } catch { return null; } };
 const mbText = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
@@ -853,47 +909,95 @@ function pill() {
     el = document.createElement('div');
     el.id = 'upPill'; el.className = 'up-pill';
     document.body.appendChild(el);
-    el.onclick = (e) => { if (e.target.closest('[data-close]')) el.remove(); };
+    el.onclick = (e) => {
+      const b = e.target.closest('[data-close]');
+      if (!b) return;
+      if (b.dataset.close === 'all') { for (let i = uploads.length - 1; i >= 0; i--) if (uploads[i].done || uploads[i].error) uploads.splice(i, 1); }
+      else { const i = uploads.findIndex((u) => u.key === b.dataset.close); if (i >= 0 && (uploads[i].done || uploads[i].error)) uploads.splice(i, 1); }
+      showProgress();
+    };
   }
   return el;
 }
-function showProgress() {
-  const u = activeUpload;
-  if (!u) return;
+function uploadLine(u) {
   const pct = u.size ? Math.floor((u.sent / u.size) * 100) : 0;
-  const line = u.error ? '⚠️ ' + u.error
+  return u.error ? '⚠️ ' + u.error
+    : u.done ? '✓ Uploaded'
+    : !u.started ? 'Waiting for the uploads before it…'
     : u.waiting ? `📶 Connection lost at ${pct}%. Trying again${u.waiting > 0 ? ` in ${u.waiting} sec` : '…'}`
     : u.sent >= u.size ? 'Finishing…'
     : `Uploading… ${pct}% (${mbText(u.sent)} of ${mbText(u.size)} MB)${u.rate ? ` · ${mbText(u.rate)} MB/s · about ${timeText((u.size - u.sent) / u.rate)} left` : ''}`;
+}
+function uploadRows() {
+  return uploads.map((u) => {
+    const pct = u.done ? 100 : u.size ? Math.floor((u.sent / u.size) * 100) : 0;
+    const closeable = u.done || u.error;
+    return `<div class="up-row ${u.error ? 'bad' : ''}"><div class="row" style="gap:6px"><div class="up-pill-title" style="flex:1;margin:0">${u.done ? '✓' : '⬆'} ${esc(u.title)}</div>
+      ${u.done && u.videoId ? `<a class="btn small" href="#/videos/watch/${u.videoId}">View</a>` : ''}${closeable ? `<button class="btn small ghost" data-close="${esc(u.key)}" title="Remove from this list">✕</button>` : ''}</div>
+      ${u.done ? '' : `<div class="bar"><div style="width:${pct}%"></div></div>`}<div class="small">${esc(uploadLine(u))}</div></div>`;
+  }).join('');
+}
+function showProgress() {
+  const list = $('#upList');
   const el = pill();
-  el.classList.toggle('bad', Boolean(u.error || u.waiting));
-  el.innerHTML = `<div class="up-pill-title">⬆ ${esc(u.title)}</div><div class="bar"><div style="width:${pct}%"></div></div><div class="small">${esc(line)}</div>
-    ${u.error ? '<button class="btn small ghost" data-close>Close</button>' : ''}`;
-  // The upload page shows the same progress inline, so the bar is only needed elsewhere.
-  el.hidden = Boolean($('#progress'));
-  if ($('#progress')) {
-    $('#progress').hidden = Boolean(u.error); $('#barFill').style.width = pct + '%'; $('#pctText').textContent = line;
-    $('#upBtn').disabled = !u.error;
-    if (u.error) { $('#upError').hidden = false; $('#upError').textContent = '⚠️ ' + u.error; }
+  if (!uploads.length) { el.remove(); if (list) list.hidden = true; return; }
+  const busy = busyUploads();
+  // Overall line when several are going, so the total time left is easy to see.
+  const head = uploads.length > 1 ? (() => {
+    const size = busy.reduce((a, u) => a + u.size, 0), sent = busy.reduce((a, u) => a + u.sent, 0), rate = busy.reduce((a, u) => a + (u.started ? u.rate : 0), 0);
+    return busy.length ? `<div class="small up-total"><b>${busy.length} uploading</b> · ${mbText(sent)} of ${mbText(size)} MB${rate ? ` · ${mbText(rate)} MB/s together · about ${timeText((size - sent) / rate)} left` : ''}</div>`
+      : `<div class="small up-total"><b>All uploads finished</b> <button class="btn small ghost" data-close="all">Clear</button></div>`;
+  })() : '';
+  // The upload page shows the same list inline, so the floating one is only needed elsewhere.
+  if (list) {
+    list.hidden = false;
+    list.innerHTML = head + uploadRows() + (busy.length ? `<div class="muted small" style="margin-top:6px">You can add more uploads, or keep using the app while these go. If the connection drops they carry on by themselves. If the app is closed, choose the same file again to continue where it stopped.</div>` : '');
+    list.onclick = (e) => pill().onclick(e);
+    el.hidden = true;
+  } else {
+    el.hidden = false;
+    el.classList.toggle('bad', uploads.some((u) => u.error || u.waiting));
+    el.innerHTML = head + uploadRows();
   }
 }
 const warnLeave = (ev) => { ev.preventDefault(); ev.returnValue = ''; };
 
-async function startUpload({ file, fields, thumbBlob, what }) {
-  const u = activeUpload = { title: fields.title, size: file.size, sent: 0, rate: 0, waiting: 0, error: '' };
-  window.addEventListener('beforeunload', warnLeave);
-  // Keep the screen on while uploading; a locked phone stops uploads.
-  let lock = null;
-  const getLock = async () => { try { lock = await navigator.wakeLock?.request('screen'); } catch {} };
-  const relock = () => { if (document.visibilityState === 'visible' && activeUpload === u) getLock(); };
-  getLock(); document.addEventListener('visibilitychange', relock);
-  const finish = (error) => {
+// Keep the screen on while anything is uploading; a locked phone stops uploads.
+let lock = null;
+const getLock = async () => { try { if (!lock) lock = await navigator.wakeLock?.request('screen'); lock?.addEventListener?.('release', () => { lock = null; }); } catch {} };
+const relock = () => { if (document.visibilityState === 'visible' && busyUploads().length) getLock(); };
+function uploadsChanged() {
+  if (busyUploads().length) {
+    window.addEventListener('beforeunload', warnLeave);
+    document.addEventListener('visibilitychange', relock);
+    getLock();
+  } else {
     window.removeEventListener('beforeunload', warnLeave);
     document.removeEventListener('visibilitychange', relock);
-    try { lock?.release(); } catch {}
-    if (error) { u.error = error; showProgress(); } else pill().remove();
-    activeUpload = null;
-  };
+    try { lock?.release(); } catch {} lock = null;
+  }
+  // Start the next waiting uploads.
+  for (const u of uploads.filter((x) => !x.started && !x.error)) {
+    if (uploads.filter((x) => x.started && !x.done && !x.error).length >= MAX_AT_ONCE) break;
+    u.started = true;
+    runUpload(u);
+  }
+  showProgress();
+}
+
+// Adds an upload to the list. Returns false if that file is already going.
+function startUpload({ file, fields, thumbBlob, what }) {
+  const key = fileKey(file);
+  if (uploads.some((u) => u.key === key && !u.done && !u.error)) return false;
+  const old = uploads.findIndex((u) => u.key === key);
+  if (old >= 0) uploads.splice(old, 1);
+  uploads.push({ key, file, fields, thumbBlob, what, title: fields.title, size: file.size, sent: 0, rate: 0, waiting: 0, error: '', started: false, done: false });
+  uploadsChanged();
+  return true;
+}
+
+async function runUpload(u) {
+  const { file, fields, thumbBlob, what } = u;
   showProgress();
   try {
     // 1. Start, or carry on with what the server already has for this file.
@@ -941,8 +1045,9 @@ async function startUpload({ file, fields, thumbBlob, what }) {
       received = res.data.received; u.sent = received; delay = 2;
       samples.push([blob.size, Date.now() - t0]); if (samples.length > 5) samples.shift();
       u.rate = samples.reduce((a, s) => a + s[0], 0) / (samples.reduce((a, s) => a + s[1], 0) / 1000 || 1);
-      if (Date.now() - t0 < 8000) piece = Math.min(piece * 2, 8 * 1024 * 1024 - 1024);
-      else if (Date.now() - t0 > 30000) piece = Math.max(256 * 1024, piece / 2);
+      // Bigger pieces mean fewer pauses between them. Grow while a piece takes under 20 s.
+      if (Date.now() - t0 < 20000) piece = Math.min(piece * 2, 8 * 1024 * 1024 - 1024);
+      else if (Date.now() - t0 > 60000) piece = Math.max(256 * 1024, piece / 2);
       showProgress();
     }
     // 3. All there: publish it with its title and topics.
@@ -960,17 +1065,12 @@ async function startUpload({ file, fields, thumbBlob, what }) {
     }
     if (!res.ok) throw new Error((data.error || 'Upload failed.') + ' Your file is saved: fix this and choose the same file again, it will not upload again.');
     try { localStorage.removeItem(fileKey(file)); } catch {}
-    finish();
+    u.done = true; u.videoId = data.video.id; u.file = null; u.thumbBlob = null;
     toast(data.message || `Your ${what} is uploaded.`);
-    if (location.hash.startsWith('#/videos/upload')) location.hash = '#/videos/watch/' + data.video.id;
-    else {
-      const el = pill();
-      el.classList.remove('bad');
-      el.innerHTML = `<div class="up-pill-title">✓ Uploaded: ${esc(u.title)}</div><div class="row"><a class="btn small" href="#/videos/watch/${data.video.id}" data-close>View</a><button class="btn small ghost" data-close>Close</button></div>`;
-    }
   } catch (err) {
-    finish(err.message || 'Upload failed.');
+    u.error = err.message || 'Upload failed.';
   }
+  uploadsChanged();
 }
 
 export async function pendingVideosHtml() {
