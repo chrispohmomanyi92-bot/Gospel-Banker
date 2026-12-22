@@ -165,7 +165,7 @@ async function renderHymn(view, langs, lang, number) {
       : 'No words were added for this hymn yet.'}</p></div>`;
   view.innerHTML = `<div class="page narrow hymn-page">
     <div class="row"><a href="#/hymnal/${lang}" class="muted small" style="text-decoration:none">← ${esc(info.native)} hymnal</a><span class="spacer"></span>
-      ${isStaff() ? `<button class="btn small ghost" id="editHymn">${lang === 'en' && !h.id ? '+ Add words / music' : 'Edit'}</button>` : ''}<button type="button" class="aa-btn find-btn" id="hymnFind" aria-label="Search hymns" title="Search hymns">${FIND_ICON}</button><button type="button" class="aa-btn" id="hymnStyle" aria-label="Text size, font and dark mode">Aa</button><span class="np-slot"></span></div>
+      ${isStaff() ? `<button type="button" class="aa-btn find-btn" id="editHymn" aria-label="${lang === 'en' && !h.id ? 'Add words or music' : 'Edit hymn'}" title="${lang === 'en' && !h.id ? 'Add words or music' : 'Edit hymn'}">${EDIT_ICON}</button>` : ''}<button type="button" class="aa-btn find-btn" id="hymnFind" aria-label="Search hymns" title="Search hymns">${FIND_ICON}</button><button type="button" class="aa-btn" id="hymnStyle" aria-label="Text size, font and dark mode">Aa</button><span class="np-slot"></span></div>
     <div class="hymn-head"><span class="hymn-num">${h.number}</span><div><h2>${esc(h.title)}</h2>
       ${section ? `<div class="muted small">${esc(section)}</div>` : ''}
       ${h.english_number ? `<a class="en-ref" href="#/hymnal/en/${h.english_number}">🇬🇧 English #${h.english_number} · ${esc(h.english_title || '')}</a>` : ''}</div></div>
@@ -242,6 +242,7 @@ function hymnStyleSheet(page) {
 }
 
 // ---------- Search from an open hymn: by number, title or a line of the words ----------
+const EDIT_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>';
 const FIND_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
 // Lower case, no accents or punctuation, so "Holy holy" finds "Holy, holy, holy!".
 const fold = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
