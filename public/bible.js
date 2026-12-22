@@ -121,6 +121,20 @@ export const EGW_COLORS = [
   ['grey', 'Grey', '#eceef1', '#fafbfc', '#56606e', '#1d2228'],
   ['night', 'Night', '#131b2e', '#1b2540', '#e8b84a', '#e9ecf4'],
 ];
+// The same colours for dark mode: a dark box in the chosen tint, so the reader's choice is kept.
+// [box background, card background, accent, text]
+const EGW_DARK = {
+  gold: ['#1e1b14', '#28231a', '#e8b84a', '#efe8d8'],
+  blue: ['#121c2c', '#19263b', '#7fb2ea', '#e3edf9'],
+  green: ['#121f19', '#192a22', '#6cc495', '#e2f2e8'],
+  purple: ['#1a1729', '#231f37', '#ae98ea', '#ece6fa'],
+  rose: ['#24151b', '#2f1c24', '#e58aa6', '#f8e6ec'],
+  sand: ['#1f1b15', '#29241c', '#cfab72', '#efe7d9'],
+  grey: ['#171a1f', '#20242b', '#a9b3c1', '#e6e9ee'],
+  night: ['#131b2e', '#1b2540', '#e8b84a', '#e9ecf4'],
+};
+const isDark = () => document.documentElement.dataset.theme === 'dark'
+  || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
 const readStyle = () => { try { return { font: 'georgia', size: 1.1, color: 'gold', ...JSON.parse(localStorage.getItem(STYLE_KEY) || '{}') }; } catch { return { font: 'georgia', size: 1.1, color: 'gold' }; } };
 const saveStyle = (st) => { try { localStorage.setItem(STYLE_KEY, JSON.stringify(st)); } catch {} };
 function applyStyle(el, st) {
@@ -128,7 +142,12 @@ function applyStyle(el, st) {
   const c = EGW_COLORS.find((x) => x[0] === st.color) || EGW_COLORS[0];
   el.style.setProperty('--read-font', f.css);
   el.style.setProperty('--read-size', `${st.size}rem`);
-  ['--egw-bg', '--egw-card', '--egw-accent', '--egw-ink'].forEach((k, i) => el.style.setProperty(k, c[i + 2]));
+  const d = EGW_DARK[c[0]] || EGW_DARK.gold;
+  // Both sets are set; style.css picks the light or dark one from the app's theme.
+  ['bg', 'card', 'accent', 'ink'].forEach((k, i) => {
+    el.style.setProperty(`--egw-${k}-light`, c[i + 2]);
+    el.style.setProperty(`--egw-${k}-dark`, d[i]);
+  });
 }
 function styleSheet(view, onChange) {
   const st = readStyle();
@@ -144,7 +163,7 @@ function styleSheet(view, onChange) {
       <div class="rs-fonts">${READ_FONTS.map((f) => `<button type="button" class="rs-font${f.id === st.font ? ' on' : ''}" data-font="${f.id}" style="font-family:${esc(f.css)}">
         <b>${esc(f.name)}</b><span>In the beginning was the Word</span></button>`).join('')}</div>
       <div class="rs-label">Commentary box colour</div>
-      <div class="rs-colors">${EGW_COLORS.map(([id, name, bg, card, acc, ink]) => `<button type="button" class="rs-color${id === st.color ? ' on' : ''}" data-color="${id}" aria-label="${name}">
+      <div class="rs-colors">${EGW_COLORS.map(([id, name, ...light]) => [id, name, ...(isDark() ? EGW_DARK[id] : light)]).map(([id, name, bg, card, acc, ink]) => `<button type="button" class="rs-color${id === st.color ? ' on' : ''}" data-color="${id}" aria-label="${name}">
         <span class="sw" style="background:${bg};border-color:${acc}"><span style="background:${card};color:${ink};border-color:${acc}">📜</span></span><small>${name}</small></button>`).join('')}</div>`;
     dlg.querySelector('[data-close]').onclick = () => dlg.close();
     dlg.querySelectorAll('[data-font]').forEach((b) => (b.onclick = () => { st.font = b.dataset.font; change(); }));
