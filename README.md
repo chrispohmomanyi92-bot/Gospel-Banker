@@ -33,7 +33,7 @@ A community app for the Seventh-day Adventist family: WhatsApp-style chat, a Fac
 - Every member has a channel that others can subscribe to
 - **Download for offline:** tap ⬇️ Download on any video to keep a copy on the device. Videos › Downloads plays them without internet, and "Save file" puts a copy in the phone's files
 - Members' uploads wait for moderator approval before they go public; admins and moderators publish directly
-- Videos are stored in `data/media` (set `MEDIA_DIR` to change it). The default size limit is 500 MB per video (`MAX_VIDEO_MB`).
+- Videos are stored in `data/media` (set `MEDIA_DIR` to change it). The default size limit is 2 GB (2048 MB) per upload (`MAX_VIDEO_MB`).
 
 **Channels: videos, audio and files**
 - Members upload videos, audio (MP3, M4A, WAV…) and files (PDF, Word, PowerPoint, EPUB, pictures) to their own channel

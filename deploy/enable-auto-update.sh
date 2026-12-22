@@ -13,6 +13,15 @@ if ! command -v ffmpeg >/dev/null; then
   DEBIAN_FRONTEND=noninteractive apt-get update -y -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg
 fi
 
+# Upload size limit: servers set up with the old 500 MB limit move to 2 GB
+# (asked for by the app owner, Dec 2026). A limit set to anything else is left alone.
+ENV_FILE=/etc/gospel-banker.env
+if [ -f "$ENV_FILE" ] && grep -qx 'MAX_VIDEO_MB=500' "$ENV_FILE"; then
+  sed -i 's/^MAX_VIDEO_MB=500$/MAX_VIDEO_MB=2048/' "$ENV_FILE"
+  systemctl restart gospel-banker
+  echo "Upload limit raised to 2 GB"
+fi
+
 cat > /etc/systemd/system/gospel-banker-update.service <<UNIT
 [Unit]
 Description=Install the latest version of The Gospel Banker from GitHub
