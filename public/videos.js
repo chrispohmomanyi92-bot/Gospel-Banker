@@ -193,7 +193,7 @@ function thumbHtml(v) {
   const kind = v.kind || 'video';
   const ph = kind === 'audio' ? '🎧' : kind === 'file' ? '📄' : catIcon(v.category);
   return `<div class="vthumb k-${kind}">${v.thumb_url ? `<img src="${esc(v.thumb_url)}" alt="" loading="lazy">` : `<div class="vthumb-ph">${ph}${kind === 'file' ? `<span class="ext">${esc(fileExt(v))}</span>` : ''}</div>`}
-    ${kind !== 'video' ? `<span class="vkind">${kind === 'audio' ? '🎧 Audio' : '📄 ' + esc(fileExt(v))}</span>` : ''}
+    ${v.youtube_id ? `<span class="vkind yt">▶ YouTube</span>` : ''}${kind !== 'video' ? `<span class="vkind">${kind === 'audio' ? '🎧 Audio' : '📄 ' + esc(fileExt(v))}</span>` : ''}
     ${v.duration && kind !== 'file' ? `<span class="vdur">${fmtDuration(v.duration)}</span>` : ''}${v.status !== 'approved' ? `<span class="vstatus">${v.status === 'pending' ? 'Awaiting review' : 'Rejected'}</span>` : ''}${kind !== 'file' && watchedFraction(v.id) ? `<span class="vprog"><i style="width:${Math.round(watchedFraction(v.id) * 100)}%"></i></span>` : ''}</div>`;
 }
 
@@ -429,6 +429,12 @@ function mediaPlayerHtml(v) {
       <div class="row wrap" style="margin-top:10px">${inline ? `<a class="btn small" id="openFile" href="${esc(v.src)}" target="_blank" rel="noopener" style="text-decoration:none">📖 Open</a>` : ''}
         <a class="btn small gold" id="getFile" href="${esc(v.src)}" download="${esc(v.original_name || v.title)}" style="text-decoration:none">⬇️ Download</a></div></div></div>`;
   }
+  if (v.youtube_id) {
+    // youtube-nocookie: YouTube sets no tracking cookies until the person presses play.
+    return `<div class="player yt-player"><iframe id="ytFrame" src="https://www.youtube-nocookie.com/embed/${esc(v.youtube_id)}?rel=0&modestbranding=1&playsinline=1"
+      title="${esc(v.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+      referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>`;
+  }
   return `<div class="player"><video id="player" src="${esc(v.src)}" controls playsinline preload="metadata" ${v.thumb_url ? `poster="${esc(v.thumb_url)}"` : ''}></video></div>`;
 }
 
@@ -453,7 +459,8 @@ async function renderWatch(view, id) {
         <span class="spacer"></span>
         <button class="btn small like-btn ${v.liked ? 'on' : ''}" id="likeBtn" aria-pressed="${v.liked}">${likeLabel(v.liked, v.likes)}</button>
         <button class="btn small ghost" id="shareBtn">↗ Share</button>
-        ${offlineSupported() && v.status === 'approved' && v.kind !== 'file' ? `<button class="btn small ghost" id="dlBtn"></button>` : ''}
+        ${offlineSupported() && v.status === 'approved' && v.kind !== 'file' && !v.youtube_id ? `<button class="btn small ghost" id="dlBtn"></button>` : ''}
+        ${v.youtube_url ? `<a class="btn small ghost" href="${esc(v.youtube_url)}" target="_blank" rel="noopener" style="text-decoration:none">▶ Open in YouTube</a>` : ''}
         ${mine ? '' : `<button class="btn small ghost" id="dmBtn">✉️ Message</button>`}
         ${mine || staff ? `<button class="btn small ghost" id="delBtn">🗑️</button>` : ''}
         ${mine ? '' : `<button class="btn small ghost" id="reportBtn" title="Report this upload">⚑ Report</button>`}
@@ -481,6 +488,9 @@ async function renderWatch(view, id) {
     if (player.currentTime >= Math.min(10, (player.duration || 30) / 3)) countView();
   });
   rememberPlayback(player, id);
+  // A YouTube video plays inside YouTube's frame, so the app can't see playback:
+  // count a view once the person has stayed on it for 10 seconds.
+  if (v.youtube_id) setTimeout(() => { if ($('#ytFrame')) countView(); }, 10000);
   ['#openFile', '#getFile'].forEach((s) => { const a = $(s); if (a) a.addEventListener('click', countView); });
 
   const lb = $('#likeBtn');
@@ -683,7 +693,12 @@ async function renderUpload(view) {
   view.innerHTML = `<div class="page"><a href="#/videos" class="muted small" style="text-decoration:none">← Videos</a>
     <h2 style="margin-top:6px">Upload to your channel</h2>
     <p class="muted small">Share a video, an audio (sermon, song, podcast) or a file (study guide, book, poster). ${staff ? '' : 'A moderator reviews uploads before they go public, to keep the platform Adventist and family-friendly.'}</p>
+    <nav class="seg up-mode" style="margin-bottom:12px"><a href="#/videos/upload" class="active" data-mode="file">📁 Upload a file</a><a href="#/videos/upload?yt=1" data-mode="yt">▶ Add a YouTube video</a></nav>
     <form class="card" id="upForm">
+      <div id="ytBox" hidden>
+        <label class="field"><span>YouTube link</span><input type="url" name="yturl" inputmode="url" placeholder="Paste the link, e.g. https://youtu.be/…" autocomplete="off"></label>
+        <div id="ytPreview" class="muted small" style="margin:-4px 0 12px"></div>
+      </div>
       <label class="dropzone" id="drop"><input type="file" name="media" accept="${ACCEPT}" required hidden>
         <div id="dropText">📁 Tap to choose a file<br><span class="muted small">🎬 Video (MP4, MOV) · 🎧 Audio (MP3, M4A, WAV) · 📄 PDF, Word, PowerPoint, EPUB</span></div></label>
       <div id="preview" hidden style="margin:12px 0"><div class="row" style="align-items:flex-start;gap:12px">
@@ -741,7 +756,65 @@ async function renderUpload(view) {
     const st = await api('/uploads/' + id).catch(() => null);
     if (st && st.received > 0) $('#fileInfo').textContent += ` · ${Math.floor((st.received / st.size) * 100)}% already uploaded, it will carry on from there`;
   };
+  // ----- YouTube link mode -----
+  const form = $('#upForm');
+  let ytMode = false, ytId = null;
+  const setMode = (yt) => {
+    ytMode = yt;
+    view.querySelectorAll('.up-mode a').forEach((a) => a.classList.toggle('active', (a.dataset.mode === 'yt') === yt));
+    $('#ytBox').hidden = !yt; $('#drop').hidden = yt; if (yt) $('#preview').hidden = true;
+    fileInput.required = !yt; form.yturl.required = yt;
+    $('#progress').hidden = true;
+    $('#upBtn').textContent = yt ? (staff ? 'Publish YouTube video' : 'Add for review') : `${staff ? 'Publish' : 'Upload for review'}${fileInput.files[0] ? ' ' + kindOf(kind).one : ''}`;
+    if (yt) form.yturl.focus();
+  };
+  view.querySelectorAll('.up-mode a').forEach((a) => a.onclick = (e) => { e.preventDefault(); history.replaceState(null, '', a.getAttribute('href')); setMode(a.dataset.mode === 'yt'); });
+  let lookup = 0;
+  form.yturl.oninput = async () => {
+    const id = youtubeIdOf(form.yturl.value);
+    const box = $('#ytPreview');
+    if (id && id === ytId) return;
+    ytId = id;
+    if (!id) { box.innerHTML = form.yturl.value.trim() ? '⚠️ That does not look like a YouTube video link.' : ''; return; }
+    box.innerHTML = `<div class="row" style="align-items:flex-start;gap:12px"><div class="vthumb" style="width:160px;flex:none"><img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt=""><span class="vkind yt">▶ YouTube</span></div><div id="ytInfo">Looking up the video…</div></div>`;
+    const n = ++lookup;
+    const info = await api('/videos/youtube-info?url=' + encodeURIComponent(form.yturl.value)).catch(() => ({}));
+    if (n !== lookup || !$('#ytInfo')) return;
+    const title = form.title;
+    if (info.title && !title.value) title.value = info.title;
+    $('#ytInfo').innerHTML = info.existing ? `ℹ️ This video is already in the app. <a href="#/videos/watch/${info.existing}">Open it</a>`
+      : info.embeddable === false ? '⚠️ The owner of this video does not allow it to play outside YouTube. Please choose another video.'
+      : info.found === false ? '⚠️ This video could not be found. It may be private or deleted.'
+      : info.title ? `<b>${esc(info.title)}</b>${info.author ? `<br>on YouTube by ${esc(info.author)}` : ''}<br>✓ Ready to add. Pick topics below.`
+      : 'Type a title below.';
+  };
+  form.addEventListener('submit', async (e) => {
+    if (!ytMode) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    if (!ytId) { toast('Please paste a YouTube video link.', true); form.yturl.focus(); return; }
+    if (!topics.count()) { toast('Please pick at least one topic.', true); topics.focus(); return; }
+    $('#upBtn').disabled = true; $('#upError').hidden = true;
+    try {
+      const r = await api('/videos/youtube', { method: 'POST', body: { url: form.yturl.value, title: form.title.value, speaker: form.speaker.value, description: form.description.value, topics: topics.get() } });
+      toast(r.message); location.hash = '#/videos/watch/' + r.video.id;
+    } catch (err) {
+      $('#upError').textContent = err.message; $('#upError').hidden = false; $('#upBtn').disabled = false;
+    }
+  }, true);
+  if (new URLSearchParams(location.hash.split('?')[1] || '').get('yt')) setMode(true);
   if (activeUpload) showProgress();
+}
+
+// Same rules as the server: watch?v=, youtu.be/, shorts/, live/, embed/ links or a bare id.
+function youtubeIdOf(input) {
+  const s = String(input || '').trim();
+  if (/^[\w-]{11}$/.test(s)) return s;
+  let u;
+  try { u = new URL(/^https?:\/\//i.test(s) ? s : 'https://' + s); } catch { return null; }
+  const host = u.hostname.toLowerCase().replace(/^(www|m|music)\./, '');
+  const id = host === 'youtu.be' ? u.pathname.split('/')[1]
+    : host === 'youtube.com' || host === 'youtube-nocookie.com' ? u.searchParams.get('v') || u.pathname.match(/^\/(?:shorts|live|embed|v)\/([^/?#]+)/)?.[1] : null;
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
 }
 
 // ---------------- uploads in pieces ----------------
@@ -902,7 +975,9 @@ async function startUpload({ file, fields, thumbBlob, what }) {
 
 export async function pendingVideosHtml() {
   const vids = await api('/admin/videos/pending');
-  const preview = (v) => v.kind === 'audio' ? `<audio src="${esc(v.src)}" controls preload="metadata" style="width:100%"></audio>`
+  const preview = (v) => v.youtube_id ? `<div class="yt-player" style="max-height:320px"><iframe src="https://www.youtube-nocookie.com/embed/${esc(v.youtube_id)}?rel=0" title="${esc(v.title)}" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+      <a class="small" href="${esc(v.youtube_url)}" target="_blank" rel="noopener">▶ YouTube link</a>`
+    : v.kind === 'audio' ? `<audio src="${esc(v.src)}" controls preload="metadata" style="width:100%"></audio>`
     : v.kind === 'file' ? `<a class="btn small ghost" href="${esc(v.src)}" target="_blank" rel="noopener" style="text-decoration:none">📄 Open ${esc(v.original_name || 'file')}</a>`
     : `<video src="${esc(v.src)}" controls preload="metadata" style="width:100%;max-height:320px;background:#000;border-radius:8px"></video>`;
   return `<h3 style="margin-top:16px">Uploads waiting for review (${vids.length})</h3>` + (vids.length
