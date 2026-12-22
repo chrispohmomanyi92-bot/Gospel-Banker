@@ -79,6 +79,7 @@ export function addColumn(table, column, definition) {
 addColumn('videos', 'kind', "TEXT NOT NULL DEFAULT 'video'");   // video | audio | file
 addColumn('videos', 'speaker', "TEXT NOT NULL DEFAULT ''");     // preacher, author or artist
 addColumn('videos', 'original_name', "TEXT NOT NULL DEFAULT ''");
+addColumn('videos', 'youtube_id', "TEXT NOT NULL DEFAULT ''");  // set for a YouTube link instead of an uploaded file
 addColumn('video_views', 'last_at', "TEXT NOT NULL DEFAULT ''"); // when this person's view last counted
 addColumn('users', 'channel_name', "TEXT NOT NULL DEFAULT ''");
 addColumn('users', 'channel_about', "TEXT NOT NULL DEFAULT ''");
@@ -122,6 +123,22 @@ CREATE INDEX IF NOT EXISTS idx_video_topic_links_topic ON video_topic_links(topi
     db.prepare('UPDATE videos SET category = ? WHERE category = ?').run(right.key, typo.key);
     db.prepare('DELETE FROM video_topics WHERE key = ?').run(typo.key);
   } else if (typo) db.prepare(`UPDATE video_topics SET label = 'Righteousness by Faith' WHERE key = ?`).run(typo.key);
+}
+
+// The 11-character video id from any usual YouTube link (watch, youtu.be, shorts,
+// live, embed, music, mobile), or a bare id. Null if it isn't a YouTube video link.
+export function youtubeId(input) {
+  const s = String(input ?? '').trim();
+  if (/^[\w-]{11}$/.test(s)) return s;
+  let u;
+  try { u = new URL(/^https?:\/\//i.test(s) ? s : 'https://' + s); } catch { return null; }
+  const host = u.hostname.toLowerCase().replace(/^(www|m|music)\./, '');
+  let id = null;
+  if (host === 'youtu.be') id = u.pathname.split('/')[1];
+  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    id = u.searchParams.get('v') || u.pathname.match(/^\/(?:shorts|live|embed|v)\/([^/?#]+)/)?.[1];
+  }
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
 }
 
 // "Sabbath School  lessons" -> "Sabbath School lessons" (trimmed, single spaces, max 40).
@@ -244,8 +261,9 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
     return {
       ...v,
       kind: v.kind || 'video',
-      src: `/media/${URL_DIR[v.kind] || 'videos'}/${v.file}`,
-      thumb_url: v.thumb ? `/media/thumbs/${v.thumb}` : null,
+      src: v.youtube_id ? null : `/media/${URL_DIR[v.kind] || 'videos'}/${v.file}`,
+      thumb_url: v.thumb ? `/media/thumbs/${v.thumb}` : v.youtube_id ? `https://i.ytimg.com/vi/${v.youtube_id}/hqdefault.jpg` : null,
+      youtube_url: v.youtube_id ? `https://www.youtube.com/watch?v=${v.youtube_id}` : null,
       topics,
       category: topics[0]?.key || v.category,
       category_label: topics[0]?.label || VIDEO_CATEGORIES.find((c) => c.key === v.category)?.label || v.category,
@@ -352,6 +370,23 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
       .map((s) => ({ ...s, thumb_url: s.thumb ? `/media/thumbs/${s.thumb}` : null })));
   });
 
+  // Title and channel of a YouTube video, to fill in the form. Uses YouTube's public
+  // oEmbed page, so it only works for public or unlisted videos that allow embedding.
+  app.get('/api/videos/youtube-info', auth, async (req, res) => {
+    const id = youtubeId(req.query.url);
+    if (!id) return res.status(400).json({ error: 'That does not look like a YouTube video link.' });
+    const existing = q(`SELECT id FROM videos WHERE youtube_id = ? AND status != 'rejected'`).get(id);
+    try {
+      const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + id)}`, { signal: AbortSignal.timeout(8000) });
+      if (r.status === 401 || r.status === 403) return res.json({ id, embeddable: false, existing: existing?.id || null });
+      if (!r.ok) return res.json({ id, found: r.status !== 404 ? null : false, existing: existing?.id || null });
+      const j = await r.json();
+      res.json({ id, title: String(j.title || '').slice(0, 120), author: String(j.author_name || '').slice(0, 80), embeddable: true, existing: existing?.id || null });
+    } catch {
+      res.json({ id, existing: existing?.id || null }); // YouTube not reachable: the person types the title
+    }
+  });
+
   app.get('/api/videos/:id', auth, (req, res) => {
     const v = q(`${SELECT} WHERE v.id = ?`).get(req.params.id);
     if (!canSee(v, req.user)) return res.status(404).json({ error: 'Video not found.' });
@@ -447,13 +482,43 @@ export function registerVideoRoutes(app, { auth, staffOnly, screen, isStaff, pub
     });
   });
 
+  // Add a YouTube video by its link. It shows and plays in the app like an upload
+  // (topics, channel, likes, comments, moderation) but streams from YouTube.
+  app.post('/api/videos/youtube', auth, async (req, res) => {
+    const id = youtubeId(req.body?.url);
+    if (!id) return res.status(400).json({ error: 'Please paste a YouTube video link, e.g. https://youtu.be/…' });
+    const title = String(req.body?.title || '').trim().slice(0, 120);
+    const description = String(req.body?.description || '').trim().slice(0, 5000);
+    const speaker = String(req.body?.speaker || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    const wanted = parseTopics(req.body);
+    if (!title) return res.status(400).json({ error: 'Please add a title.' });
+    if (!wanted.length) return res.status(400).json({ error: 'Please pick at least one topic.' });
+    const dup = q(`SELECT id FROM videos WHERE youtube_id = ? AND status != 'rejected'`).get(id);
+    if (dup) return res.status(409).json({ error: 'This YouTube video is already in the app.', video_id: dup.id });
+    try {
+      const v = await screen(req.user, `${title}\n${speaker}\n${description}`, 'video');
+      if (!v.allowed) return res.status(422).json({ error: v.reason });
+      if (v.flagged) return res.status(422).json({ error: 'Please keep titles and descriptions respectful.' });
+      const topics = await resolveTopics(req.user, wanted);
+      if (topics.error) return res.status(400).json({ error: topics.error });
+      const status = isStaff(req.user) ? 'approved' : 'pending';
+      const row = q(`INSERT INTO videos (uploader_id, title, description, category, file, mime, size, duration, status, kind, speaker, original_name, youtube_id, processed)
+        VALUES (?, ?, ?, ?, '', NULL, 0, ?, ?, 'video', ?, '', ?, 1) RETURNING *`)
+        .get(req.user.id, title, description, topics.keys[0], Math.max(0, Number(req.body?.duration) || 0), status, speaker, id);
+      setTopics(row.id, topics.keys);
+      res.json({ video: shape(row, req.user), message: status === 'pending' ? 'Added! A moderator will review it before it goes public.' : 'Published.' });
+    } catch (e) {
+      console.error(e); res.status(500).json({ error: 'Could not add the video.' });
+    }
+  });
+
   app.delete('/api/videos/:id', auth, (req, res) => {
     const v = q('SELECT * FROM videos WHERE id = ?').get(req.params.id);
     if (!v) return res.status(404).json({ error: 'Not found' });
     if (v.uploader_id !== req.user.id && !isStaff(req.user)) return res.status(403).json({ error: 'Not allowed.' });
     q('DELETE FROM videos WHERE id = ?').run(v.id);
     dropOrphanTopics();
-    removeFiles(join(DIRS[v.kind] || VIDEO_DIR, v.file), v.thumb && join(THUMB_DIR, v.thumb));
+    removeFiles(v.file && join(DIRS[v.kind] || VIDEO_DIR, v.file), v.thumb && join(THUMB_DIR, v.thumb));
     res.json({ ok: true });
   });
 
