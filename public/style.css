@@ -549,6 +549,26 @@ main#view { padding-bottom: 72px; }
 .chapter-nav .btn { text-decoration: none; }
 .verse-bar { position: sticky; bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--brand); color: #fff; border-radius: 14px; padding: 10px 14px; box-shadow: var(--shadow); }
 .verse-bar[hidden] { display: none; }
+/* Highlighter: each colour has a light and a dark shade; the theme picks one. */
+.bible-reader { --hl-yellow: var(--hl-yellow-light); --hl-green: var(--hl-green-light); --hl-blue: var(--hl-blue-light); --hl-pink: var(--hl-pink-light); --hl-orange: var(--hl-orange-light); --hl-purple: var(--hl-purple-light); }
+:root[data-theme="dark"] .bible-reader { --hl-yellow: var(--hl-yellow-dark); --hl-green: var(--hl-green-dark); --hl-blue: var(--hl-blue-dark); --hl-pink: var(--hl-pink-dark); --hl-orange: var(--hl-orange-dark); --hl-purple: var(--hl-purple-dark); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .bible-reader { --hl-yellow: var(--hl-yellow-dark); --hl-green: var(--hl-green-dark); --hl-blue: var(--hl-blue-dark); --hl-pink: var(--hl-pink-dark); --hl-orange: var(--hl-orange-dark); --hl-purple: var(--hl-purple-dark); } }
+.scripture .verse[data-hl="yellow"] { background: var(--hl-yellow); }
+.scripture .verse[data-hl="green"] { background: var(--hl-green); }
+.scripture .verse[data-hl="blue"] { background: var(--hl-blue); }
+.scripture .verse[data-hl="pink"] { background: var(--hl-pink); }
+.scripture .verse[data-hl="orange"] { background: var(--hl-orange); }
+.scripture .verse[data-hl="purple"] { background: var(--hl-purple); }
+.scripture .verse.hl { outline: 2px dashed var(--gold); outline-offset: 1px; }
+.verse-bar { flex-direction: column; align-items: stretch; gap: 8px; }
+.verse-bar .vb-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.verse-bar .vb-top b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.verse-bar .vb-x { background: rgba(255,255,255,.14); color: #fff; border: 0; border-radius: 999px; width: 30px; height: 30px; flex: none; cursor: pointer; font-size: .9rem; }
+.verse-bar .vb-hl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.verse-bar .vb-hl-label { font-size: 1.05rem; }
+.hl-dot { width: 32px; height: 32px; border-radius: 50%; border: 2px solid rgba(255,255,255,.55); cursor: pointer; padding: 0; flex: none; }
+.hl-dot.on { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+.hl-dot.hl-none { background: transparent; color: #fff; font-size: .9rem; border-style: dashed; }
 
 /* Hymnal */
 .hymnal-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }

@@ -176,6 +176,26 @@ function styleSheet(view, onChange) {
   dlg.onclose = () => dlg.remove();
   dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
 }
+// Highlighter: verses coloured by the reader, kept on this device (works offline).
+// [id, name, light background, dark background]
+export const HL_COLORS = [
+  ['yellow', 'Yellow', '#fff1a8', 'rgba(255, 214, 10, .30)'],
+  ['green', 'Green', '#c9f0c4', 'rgba(64, 192, 87, .30)'],
+  ['blue', 'Blue', '#c7e3ff', 'rgba(77, 171, 247, .32)'],
+  ['pink', 'Pink', '#ffd1e3', 'rgba(240, 101, 149, .32)'],
+  ['orange', 'Orange', '#ffd8a8', 'rgba(253, 126, 20, .32)'],
+  ['purple', 'Purple', '#e0d4ff', 'rgba(151, 117, 250, .34)'],
+];
+const HL_KEY = 'gb_bible_hl';
+const readHl = () => { try { return JSON.parse(localStorage.getItem(HL_KEY) || '{}'); } catch { return {}; } };
+const chapterHl = (book, chapter) => readHl()[`${book}:${chapter}`] || {};
+function saveChapterHl(book, chapter, marks) {
+  const all = readHl();
+  if (Object.keys(marks).length) all[`${book}:${chapter}`] = marks; else delete all[`${book}:${chapter}`];
+  try { localStorage.setItem(HL_KEY, JSON.stringify(all)); } catch {}
+}
+const hlStyle = HL_COLORS.map(([id, , light, dark]) => `--hl-${id}-light:${light};--hl-${id}-dark:${dark}`).join(';');
+
 const span = (n) => (n.verse_to > n.verse_from ? `${n.verse_from}–${n.verse_to}` : `${n.verse_from}`);
 
 // EGW comments for a chapter: from the server, or from the copy saved on the phone when offline.
@@ -192,6 +212,7 @@ async function renderChapter(view, list, book, chapter) {
   const on = egwOn();
   const [text, notes] = await Promise.all([bookText(book.id), on ? chapterNotes(book.id, chapter) : []]);
   const verses = text[chapter - 1] || [];
+  const marks = chapterHl(book.id, chapter);
   // Coming back to the chapter last read (and not to a given verse): put everything back where it was.
   const prevPos = lastRead();
   const resume = !verse && prevPos && prevPos.book === book.id && prevPos.chapter === chapter ? prevPos : null;
@@ -226,7 +247,7 @@ async function renderChapter(view, list, book, chapter) {
       <p>${esc(n.text)}</p>
       <div class="muted small egw-src">${[n.starter ? starterSource(n) : n.source ? esc(n.source) : '', n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">${n.mine ? 'Link' : 'Read the full comment'} ↗</a>` : '',
         n.mine || (isStaff() && !n.starter) ? `<button type="button" class="linkbtn" data-edit="${n.id}">Edit</button>` : ''].filter(Boolean).join(' · ')}</div></article>`;
-  view.innerHTML = `<div class="page bible-reader${on ? ' split' : ' narrow'}">
+  view.innerHTML = `<div class="page bible-reader${on ? ' split' : ' narrow'}" style="${hlStyle}">
     <div class="row bible-top"><a href="#/bible" class="muted small" style="text-decoration:none">← Books</a><span class="spacer"></span>
       <button type="button" class="egw-toggle${on ? ' on' : ''}" id="egwToggle" aria-pressed="${on}">📜 EGW commentary: <b>${on ? 'On' : 'Off'}</b></button>
       <button type="button" class="aa-btn" id="readStyle" aria-label="Reading style: font, size and colours">Aa</button></div>
@@ -240,9 +261,14 @@ async function renderChapter(view, list, book, chapter) {
         <h2 style="margin:6px 0 2px">${esc(ref)}</h2>
         <div class="muted small" style="margin-bottom:10px">King James Version · tap a verse to share it${on ? ' or see its commentary' : ''}</div>
         ${refForm()}
-        <div class="scripture">${verses.map((v, i) => `<p class="verse${verse === i + 1 ? ' hl' : ''}${on && noted.has(i + 1) ? ' has-note' : ''}" id="v${i + 1}" data-v="${i + 1}"><sup>${i + 1}</sup>${esc(v)}${on && noted.has(i + 1) ? '<span class="note-dot" title="EGW comment">📜</span>' : ''}</p>`).join('')}</div>
+        <div class="scripture">${verses.map((v, i) => `<p class="verse${verse === i + 1 ? ' hl' : ''}${on && noted.has(i + 1) ? ' has-note' : ''}" id="v${i + 1}" data-v="${i + 1}"${marks[i + 1] ? ` data-hl="${marks[i + 1]}"` : ''}><sup>${i + 1}</sup>${esc(v)}${on && noted.has(i + 1) ? '<span class="note-dot" title="EGW comment">📜</span>' : ''}</p>`).join('')}</div>
         ${nav}
-        <div class="verse-bar" id="verseBar" hidden><b></b><button class="btn gold small" type="button">Share ↗</button></div>
+        <div class="verse-bar" id="verseBar" hidden>
+          <div class="vb-top"><b></b><span class="spacer"></span><button class="btn gold small" type="button" data-share>Share ↗</button>
+            <button type="button" class="vb-x" data-clear aria-label="Clear selection">✕</button></div>
+          <div class="vb-hl" role="group" aria-label="Highlight colour"><span class="vb-hl-label">🖍</span>
+            ${HL_COLORS.map(([id, name]) => `<button type="button" class="hl-dot" data-hl="${id}" style="background:var(--hl-${id}-light)" aria-label="Highlight ${name}" title="${name}"></button>`).join('')}
+            <button type="button" class="hl-dot hl-none" data-hl="" aria-label="Remove highlight" title="Remove highlight">⌫</button></div></div>
       </div>
       ${on ? `<aside class="egw-pane" aria-label="Ellen G. White commentary">
         <div class="egw-grip" id="egwGrip" role="separator" tabindex="0" aria-label="Drag to make the commentary bigger or smaller"><span></span></div>
@@ -338,15 +364,31 @@ async function renderChapter(view, list, book, chapter) {
     if (verse) $(`#v${verse}`, view)?.scrollIntoView({ block: on ? 'start' : 'center' });
     syncTo(verse || 1);
   }
-  if (picked) { bar.hidden = false; $('b', bar).textContent = `${book.name} ${chapter}:${picked}`; }
+  // Verses chosen for highlighting or sharing: tap verses to add or remove them.
+  const chosen = new Set(picked ? [picked] : []);
+  const chosenList = () => [...chosen].sort((a, b) => a - b);
+  // 1, 2, 3, 5 -> "1–3, 5"
+  const versesLabel = (vs) => vs.reduce((out, v, i) => {
+    if (i && v === vs[i - 1] + 1) { out[out.length - 1][1] = v; } else out.push([v, v]);
+    return out; }, []).map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join(', ');
+  const drawBar = () => {
+    const vs = chosenList();
+    bar.hidden = !vs.length;
+    if (!vs.length) return;
+    $('b', bar).textContent = `${book.name} ${chapter}:${versesLabel(vs)}`;
+    const same = vs.every((v) => marks[v] === marks[vs[0]]) ? marks[vs[0]] || '' : null;
+    bar.querySelectorAll('[data-hl]').forEach((d) => d.classList.toggle('on', same !== null && d.dataset.hl === same && same !== ''));
+  };
+  drawBar();
   setTimeout(() => { restoring = false; remember(); }, 700);
   $('.scripture', view).onclick = (e) => {
     const p = e.target.closest('.verse');
     if (!p) return;
-    view.querySelectorAll('.verse.hl').forEach((x) => x !== p && x.classList.remove('hl'));
-    picked = p.classList.toggle('hl') ? Number(p.dataset.v) : null;
-    bar.hidden = !picked;
-    if (picked) { $('b', bar).textContent = `${book.name} ${chapter}:${picked}`; pinnedUntil = Date.now() + 800; shown = null; syncTo(picked); }
+    const v = Number(p.dataset.v);
+    if (p.classList.toggle('hl')) chosen.add(v); else chosen.delete(v);
+    picked = chosen.has(v) ? v : chosenList().pop() || null;
+    if (chosen.has(v)) { pinnedUntil = Date.now() + 800; shown = null; syncTo(v); }
+    drawBar();
     remember();
   };
   view.querySelectorAll('[data-jump]').forEach((a) => (a.onclick = (e) => {
@@ -354,10 +396,27 @@ async function renderChapter(view, list, book, chapter) {
     const p = $(`#v${a.dataset.jump}`, view);
     p?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }));
-  $('button', bar).onclick = async () => {
-    if (!picked) return;
-    const r = `${book.name} ${chapter}:${picked}`;
-    const body = `“${verses[picked - 1]}” (${r}, KJV). Shared from The Gospel Banker`;
+  const clearChosen = () => {
+    chosen.clear(); picked = null;
+    view.querySelectorAll('.verse.hl').forEach((x) => x.classList.remove('hl'));
+    drawBar(); remember();
+  };
+  $('[data-clear]', bar).onclick = clearChosen;
+  bar.querySelectorAll('[data-hl]').forEach((d) => (d.onclick = () => {
+    const color = d.dataset.hl;
+    for (const v of chosen) {
+      if (color) marks[v] = color; else delete marks[v];
+      const el = $(`#v${v}`, view);
+      if (color) el.dataset.hl = color; else delete el.dataset.hl;
+    }
+    saveChapterHl(book.id, chapter, marks);
+    clearChosen();
+  }));
+  $('[data-share]', bar).onclick = async () => {
+    const vs = chosenList();
+    if (!vs.length) return;
+    const r = `${book.name} ${chapter}:${versesLabel(vs)}`;
+    const body = `“${vs.map((v) => verses[v - 1]).join(' ')}” (${r}, KJV). Shared from The Gospel Banker`;
     try {
       if (navigator.share) await navigator.share({ text: body });
       else { await navigator.clipboard.writeText(body); toast(`${r} copied. Paste it anywhere to share.`); }
