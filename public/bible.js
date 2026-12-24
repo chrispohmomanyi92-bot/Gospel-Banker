@@ -199,7 +199,7 @@ function saveChapterHl(book, chapter, marks) {
   if (Object.keys(marks).length) all[`${book}:${chapter}`] = marks; else delete all[`${book}:${chapter}`];
   try { localStorage.setItem(HL_KEY, JSON.stringify(all)); } catch {}
 }
-const hlStyle = HL_COLORS.map(([id, , c]) => `--hl-${id}:${tint(c, id === 'purple' ? 0.28 : 0.34)}`).join(';');
+const hlStyle = HL_COLORS.map(([id, , c]) => `--hl-${id}:${tint(c, id === 'purple' ? 0.5 : 0.6)}`).join(';');
 
 const span = (n) => (n.verse_to > n.verse_from ? `${n.verse_from}–${n.verse_to}` : `${n.verse_from}`);
 
