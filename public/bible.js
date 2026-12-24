@@ -176,16 +176,21 @@ function styleSheet(view, onChange) {
   dlg.onclose = () => dlg.remove();
   dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
 }
-// Highlighter: verses coloured by the reader, kept on this device (works offline).
-// [id, name, light background, dark background]
+// Highlighter: verses marked by the reader, kept on this device (works offline).
+// [id, name, colour on the picker, text colour on the picker]. On the verse the colour is
+// see-through, so the words stay easy to read in light and dark mode.
 export const HL_COLORS = [
-  ['yellow', 'Yellow', '#fff1a8', 'rgba(255, 214, 10, .30)'],
-  ['green', 'Green', '#c9f0c4', 'rgba(64, 192, 87, .30)'],
-  ['blue', 'Blue', '#c7e3ff', 'rgba(77, 171, 247, .32)'],
-  ['pink', 'Pink', '#ffd1e3', 'rgba(240, 101, 149, .32)'],
-  ['orange', 'Orange', '#ffd8a8', 'rgba(253, 126, 20, .32)'],
-  ['purple', 'Purple', '#e0d4ff', 'rgba(151, 117, 250, .34)'],
+  ['red', 'Red', '#ff2020', '#fff'],
+  ['green', 'Green', '#b2f516', '#1a2238'],
+  ['blue', 'Blue', '#86bbec', '#1a2238'],
+  ['cyan', 'Cyan', '#00ffff', '#1a2238'],
+  ['magenta', 'Magenta', '#ff00ff', '#fff'],
+  ['yellow', 'Yellow', '#fff200', '#1a2238'],
+  ['purple', 'Purple', '#7b007b', '#fff'],
+  ['orange', 'Orange', '#e2631d', '#1a2238'],
+  ['pink', 'Pink', '#f774da', '#1a2238'],
 ];
+const tint = (hex, a) => `rgba(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')}, ${a})`;
 const HL_KEY = 'gb_bible_hl';
 const readHl = () => { try { return JSON.parse(localStorage.getItem(HL_KEY) || '{}'); } catch { return {}; } };
 const chapterHl = (book, chapter) => readHl()[`${book}:${chapter}`] || {};
@@ -194,7 +199,7 @@ function saveChapterHl(book, chapter, marks) {
   if (Object.keys(marks).length) all[`${book}:${chapter}`] = marks; else delete all[`${book}:${chapter}`];
   try { localStorage.setItem(HL_KEY, JSON.stringify(all)); } catch {}
 }
-const hlStyle = HL_COLORS.map(([id, , light, dark]) => `--hl-${id}-light:${light};--hl-${id}-dark:${dark}`).join(';');
+const hlStyle = HL_COLORS.map(([id, , c]) => `--hl-${id}:${tint(c, id === 'purple' ? 0.28 : 0.34)}`).join(';');
 
 const span = (n) => (n.verse_to > n.verse_from ? `${n.verse_from}–${n.verse_to}` : `${n.verse_from}`);
 
@@ -264,11 +269,8 @@ async function renderChapter(view, list, book, chapter) {
         <div class="scripture">${verses.map((v, i) => `<p class="verse${verse === i + 1 ? ' hl' : ''}${on && noted.has(i + 1) ? ' has-note' : ''}" id="v${i + 1}" data-v="${i + 1}"${marks[i + 1] ? ` data-hl="${marks[i + 1]}"` : ''}><sup>${i + 1}</sup>${esc(v)}${on && noted.has(i + 1) ? '<span class="note-dot" title="EGW comment">📜</span>' : ''}</p>`).join('')}</div>
         ${nav}
         <div class="verse-bar" id="verseBar" hidden>
-          <div class="vb-top"><b></b><span class="spacer"></span><button class="btn gold small" type="button" data-share>Share ↗</button>
-            <button type="button" class="vb-x" data-clear aria-label="Clear selection">✕</button></div>
-          <div class="vb-hl" role="group" aria-label="Highlight colour"><span class="vb-hl-label">🖍</span>
-            ${HL_COLORS.map(([id, name]) => `<button type="button" class="hl-dot" data-hl="${id}" style="background:var(--hl-${id}-light)" aria-label="Highlight ${name}" title="${name}"></button>`).join('')}
-            <button type="button" class="hl-dot hl-none" data-hl="" aria-label="Remove highlight" title="Remove highlight">⌫</button></div></div>
+          <div class="vb-top"><b></b><span class="spacer"></span><button class="btn small hl-open" type="button" data-hlopen>🖍 Highlight</button><button class="btn gold small" type="button" data-share>Share ↗</button>
+            <button type="button" class="vb-x" data-clear aria-label="Clear selection">✕</button></div></div>
       </div>
       ${on ? `<aside class="egw-pane" aria-label="Ellen G. White commentary">
         <div class="egw-grip" id="egwGrip" role="separator" tabindex="0" aria-label="Drag to make the commentary bigger or smaller"><span></span></div>
@@ -376,8 +378,6 @@ async function renderChapter(view, list, book, chapter) {
     bar.hidden = !vs.length;
     if (!vs.length) return;
     $('b', bar).textContent = `${book.name} ${chapter}:${versesLabel(vs)}`;
-    const same = vs.every((v) => marks[v] === marks[vs[0]]) ? marks[vs[0]] || '' : null;
-    bar.querySelectorAll('[data-hl]').forEach((d) => d.classList.toggle('on', same !== null && d.dataset.hl === same && same !== ''));
   };
   drawBar();
   setTimeout(() => { restoring = false; remember(); }, 700);
@@ -402,8 +402,7 @@ async function renderChapter(view, list, book, chapter) {
     drawBar(); remember();
   };
   $('[data-clear]', bar).onclick = clearChosen;
-  bar.querySelectorAll('[data-hl]').forEach((d) => (d.onclick = () => {
-    const color = d.dataset.hl;
+  const mark = (color) => {
     for (const v of chosen) {
       if (color) marks[v] = color; else delete marks[v];
       const el = $(`#v${v}`, view);
@@ -411,7 +410,12 @@ async function renderChapter(view, list, book, chapter) {
     }
     saveChapterHl(book.id, chapter, marks);
     clearChosen();
-  }));
+  };
+  $('[data-hlopen]', bar).onclick = () => {
+    const vs = chosenList();
+    const now = vs.every((v) => marks[v] === marks[vs[0]]) ? marks[vs[0]] || '' : '';
+    highlightSheet(`${book.name} ${chapter}:${versesLabel(vs)}`, now, mark);
+  };
   $('[data-share]', bar).onclick = async () => {
     const vs = chosenList();
     if (!vs.length) return;
@@ -426,6 +430,26 @@ async function renderChapter(view, list, book, chapter) {
   const add = $('#egwAdd', view);
   if (add) add.onclick = () => noteDialog(book, chapter, { verse_from: picked || shown || 1 }, reload);
   view.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => noteDialog(book, chapter, notes.find((n) => String(n.id) === b.dataset.edit), reload)));
+}
+
+// The Highlight pop-up: Underline and nine colours. Tap one to mark the chosen verses,
+// the bin removes the mark, the tick closes it.
+function highlightSheet(ref, now, onPick) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'hl-sheet';
+  const row = (id, name, bg, ink) => `<button type="button" class="hl-row${id === now ? ' on' : ''}" data-pick="${id}" style="background:${bg};color:${ink}">
+    <span>${name}</span>${id === now ? '<span class="hl-tick" aria-label="Current">✓</span>' : ''}</button>`;
+  dlg.innerHTML = `<div class="hl-head"><span class="hl-head-ico" aria-hidden="true">🖍</span><h3>Highlight</h3>
+      <button type="button" class="hl-done" data-close aria-label="Done">✓</button></div>
+    <div class="hl-list">${row('underline', 'Underline', 'var(--surface)', 'var(--ink)')}
+      ${HL_COLORS.map(([id, name, c, ink]) => row(id, name, c, ink)).join('')}</div>
+    <div class="hl-foot"><span class="muted small">${esc(ref)}</span><span class="spacer"></span>
+      <button type="button" class="hl-bin" data-pick="" aria-label="Remove highlight" title="Remove highlight"${now ? '' : ' disabled'}>🗑</button></div>`;
+  dlg.querySelector('[data-close]').onclick = () => dlg.close();
+  dlg.querySelectorAll('[data-pick]').forEach((b) => (b.onclick = () => { dlg.close(); onPick(b.dataset.pick); }));
+  document.body.append(dlg); dlg.showModal();
+  dlg.onclose = () => dlg.remove();
+  dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
 }
 
 // Book and chapter picker: pick a book, then a chapter. Opens on the books, with the current one marked.
