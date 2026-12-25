@@ -1,11 +1,10 @@
-// Sabbath School quarterly (Adult Bible Study Guide): the current quarter's lesson
-// and day titles, dates and Bible references, so members can follow along each day.
-// The index comes from Adventech's public lesson repository on GitHub (the content of
-// the Sabbath School app). The lesson text itself is © General Conference of SDA and
-// may not be republished without written permission, so the app shows only titles,
-// dates and Bible references, and links to the official places to read the lesson.
+// Sabbath School quarterly (Adult Bible Study Guide): the current quarter's lessons,
+// each day's title, date and Bible references, and the daily lesson text, read from
+// Adventech's public lesson repository on GitHub (the content of the Sabbath School app).
+// The study guide is © General Conference of SDA; the owner of this app has permission
+// to show it in full.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 const SRC = process.env.QUARTERLY_SOURCE || 'https://raw.githubusercontent.com/Adventech/sabbath-school-lessons/master/src/en';
 const CACHE_DIR = join(dirname(process.env.DB_PATH || './data/gospel-banker.db'), 'quarterly');
@@ -120,7 +119,57 @@ export async function currentQuarter(day = today()) {
   return found.sort((a, b) => a.start.localeCompare(b.start)).find((q) => q.start > day) || found[0] || null;
 }
 
+// One day's lesson (Markdown). Published lessons don't change, so they are kept on disk.
+const dayMemo = new Map();
+export async function lessonDay(id, week, day) {
+  const key = `${id}/${two(week)}/${two(day)}`;
+  if (dayMemo.has(key)) return dayMemo.get(key);
+  const file = join(CACHE_DIR, id, `${two(week)}-${two(day)}.md`);
+  let md = null;
+  try { md = readFileSync(file, 'utf8'); } catch {}
+  if (!md) {
+    md = await get(`${SRC}/${key}.md`);
+    if (!md) return null;
+    try { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, md); } catch {}
+  }
+  const fm = frontMatter(md);
+  const out = { id, week: Number(week), day: Number(day), title: fm.title || '', date: isoDate(fm.date), md: md.replace(/^---\n[\s\S]*?\n---\n*/, '') };
+  if (dayMemo.size > 400) dayMemo.clear();
+  dayMemo.set(key, out);
+  return out;
+}
+
+// The quarter's cover picture, kept on disk after the first request.
+async function coverFile(id) {
+  const file = join(CACHE_DIR, id, 'cover.png');
+  try { readFileSync(file); return file; } catch {}
+  const res = await fetch(`${SRC}/${id}/cover.png`, { signal: AbortSignal.timeout(20000) });
+  if (!res.ok) return null;
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+  return file;
+}
+
 export function registerQuarterlyRoutes(app) {
+  app.get('/api/quarterly/:id/cover.png', async (req, res) => {
+    if (!/^\d{4}-0[1-4]$/.test(req.params.id)) return res.status(400).end();
+    try {
+      const file = await coverFile(req.params.id);
+      if (!file) return res.status(404).end();
+      res.set('Cache-Control', 'public, max-age=604800').type('png').sendFile(resolve(file));
+    } catch { res.status(502).end(); }
+  });
+  app.get('/api/quarterly/:id/:week/:day', async (req, res) => {
+    const { id, week, day } = req.params;
+    if (!/^\d{4}-0[1-4]$/.test(id) || !/^\d{1,2}$/.test(week) || !/^[1-7]$/.test(day) || Number(week) < 1 || Number(week) > 14) return res.status(400).json({ error: 'No such lesson.' });
+    try {
+      const d = await lessonDay(id, week, day);
+      if (!d) return res.status(404).json({ error: 'That lesson could not be found.' });
+      res.set('Cache-Control', 'public, max-age=3600').json(d);
+    } catch {
+      res.status(502).json({ error: 'The lesson could not be loaded. Please try again later.' });
+    }
+  });
   app.get('/api/quarterly', async (req, res) => {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(req.query.today || '') ? req.query.today : today();
     try {

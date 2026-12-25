@@ -872,10 +872,14 @@ dialog.hymn-find { min-height: 60dvh; }
 }
 
 /* Sabbath School quarterly */
-.quarterly .q-hero { --q: #2e4161; margin: 8px 0 12px; padding: 18px 18px 16px; border-radius: var(--radius); color: #fff; background: linear-gradient(135deg, var(--q), color-mix(in srgb, var(--q) 55%, #000)); box-shadow: var(--shadow); }
-.quarterly .q-hero .eyebrow { color: #f3d48a; }
-.quarterly .q-hero h2 { margin: 4px 0 2px; font-size: 1.45rem; line-height: 1.2; }
-.quarterly .q-sub { opacity: .85; font-size: .88rem; }
+.quarterly { --q: #2e4161; }
+.q-cover { display: flex; gap: 14px; align-items: stretch; margin: 8px 0 12px; border-radius: var(--radius); overflow: hidden; background: var(--q); color: #fff; box-shadow: var(--shadow); }
+.q-cover img { width: 112px; flex: none; object-fit: cover; display: block; }
+.q-cover-text { padding: 14px 14px 14px 2px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.q-cover-text:first-child { padding-left: 16px; }
+.q-kicker { color: #8fd3f4; font-family: Georgia, serif; font-size: .88rem; line-height: 1.25; }
+.q-dates { color: #d8dee9; font-size: .78rem; margin-top: 4px; letter-spacing: .3px; }
+.q-cover h2 { margin: 10px 0 0; font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: 1.35rem; line-height: 1.2; text-transform: uppercase; letter-spacing: .8px; color: #fbf3d5; }
 .quarterly .eyebrow { font-size: .72rem; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--gold); }
 .q-week h3 { margin: 4px 0 10px; font-size: 1.15rem; }
 .q-line { margin: 8px 0; }
@@ -884,7 +888,9 @@ dialog.hymn-find { min-height: 60dvh; }
 .q-ref { display: inline-block; padding: 3px 10px; border-radius: 999px; background: var(--gold-soft); color: var(--ink); text-decoration: none; font-size: .85rem; font-weight: 600; }
 .q-ref.plain { font-weight: 400; }
 .q-days { list-style: none; padding: 0; margin: 12px 0; border-top: 1px solid var(--line); }
-.q-days li { display: flex; gap: 12px; padding: 9px 4px; border-bottom: 1px solid var(--line); align-items: baseline; }
+.q-days li { border-bottom: 1px solid var(--line); }
+.q-days li a { display: flex; gap: 12px; padding: 10px 4px; align-items: baseline; color: var(--ink); text-decoration: none; }
+.q-go { color: var(--muted); }
 .q-days li.today { background: var(--gold-soft); border-radius: 8px; }
 .q-day { width: 82px; flex: none; font-weight: 700; font-size: .85rem; }
 .q-day small { display: block; font-weight: 400; color: var(--muted); }
@@ -895,3 +901,31 @@ dialog.hymn-find { min-height: 60dvh; }
 .q-list .card.now { border-color: var(--gold); }
 .q-list .card.open { background: var(--surface-2); }
 .q-num { width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--gold-soft); color: var(--gold); font-weight: 700; }
+
+.q-sheet { margin: 10px 0 0; background: #fffdf8; color: #1d1d1f; border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); padding: 0 18px 18px; overflow: hidden; }
+:root[data-theme="dark"] .q-sheet { background: #1b2238; color: #e9ecf4; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .q-sheet { background: #1b2238; color: #e9ecf4; } }
+.q-runhead { display: flex; justify-content: space-between; gap: 10px; margin: 0 -18px 16px; padding: 8px 18px; background: var(--q); color: #fff; font-size: .78rem; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; }
+.q-lessonno { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+.q-lessonno span { font-family: Georgia, serif; font-size: 1.05rem; font-weight: 700; color: var(--q); }
+:root[data-theme="dark"] .q-lessonno span { color: #9fb6dd; }
+.q-lessonno i { font-size: .85rem; color: var(--muted); }
+.q-reader .q-title { margin: 0 0 14px; font-size: 1.5rem; line-height: 1.2; font-weight: 800; letter-spacing: -.2px; }
+.q-text { font-family: Georgia, 'Times New Roman', serif; font-size: 1.07rem; line-height: 1.65; }
+.q-text p { margin: 0 0 12px; text-indent: 1.2em; }
+.q-text p:first-child, .q-text .q-readfor, .q-text .q-memory, .q-text .q-question, .q-text .q-prepare, .q-text hr + p, .q-text .q-h + p, .q-text .q-numbered { text-indent: 0; }
+.q-text .q-h { font-family: system-ui, sans-serif; font-size: 1rem; font-weight: 800; margin: 22px 0 8px; color: inherit; }
+.q-text hr { border: 0; border-top: 1px solid var(--line); margin: 22px 0; }
+.q-text .q-readfor { font-size: 1rem; }
+.q-text .q-readfor b, .q-text .q-memory b { font-family: system-ui, sans-serif; font-weight: 800; font-style: normal; }
+.q-text .q-memory { font-style: italic; margin: 0 0 14px; }
+.q-text .q-prepare { font-style: italic; font-size: .95rem; }
+.q-text .q-question { font-family: system-ui, sans-serif; font-weight: 700; font-style: italic; font-size: .98rem; line-height: 1.5; padding-left: 12px; border-left: 3px solid var(--q); }
+.q-text .q-question.q-apply { border-left: 0; background: color-mix(in srgb, var(--q) 12%, transparent); padding: 12px 14px; border-radius: 4px; }
+.q-text .q-ask { font-family: system-ui, sans-serif; font-weight: 700; font-style: italic; }
+.q-text a.q-inref { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--gold); }
+.q-text ol, .q-text ul { padding-left: 22px; margin: 0 0 14px; }
+.q-nav { justify-content: space-between; margin: 18px 0 10px; }
+.q-nav .btn { text-decoration: none; }
+:root[data-theme="dark"] .q-text .q-question { border-left-color: var(--gold); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .q-text .q-question { border-left-color: var(--gold); } }
