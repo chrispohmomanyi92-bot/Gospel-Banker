@@ -258,6 +258,32 @@ async function linkRefs(html) {
   })).join('');
 }
 
+// Wrap each sentence of a paragraph in spans with data-s="<paragraph>.<sentence>", so a
+// sentence can be picked and highlighted. A sentence can run across links and italics, so
+// each piece of text gets its own span with the same id.
+const SENT_END = /[.!?]["”’')\]]*\s+(?=["“‘(\[]?[A-Z])/g;
+function splitSentences(el, p) {
+  let n = 0;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach((node, k) => {
+    const t = node.nodeValue;
+    if (!t.trim()) return;
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    const cut = (end, bump) => {
+      if (end > last) { const sp = document.createElement('span'); sp.dataset.s = `${p}.${n}`; sp.textContent = t.slice(last, end); frag.append(sp); }
+      last = end; if (bump) n++;
+    };
+    for (const m of t.matchAll(SENT_END)) cut(m.index + m[0].length, true);
+    // Text ending a sentence right before the next piece (e.g. before a link) starts a new one.
+    const ends = /[.!?]["”’')\]]*\s+$/.test(t) && k < nodes.length - 1 && /^\s*["“‘(\[]?[A-Z]/.test(nodes[k + 1].nodeValue);
+    cut(t.length, ends);
+    node.replaceWith(frag);
+  });
+}
+
 async function renderDay(view, wn, dn) {
   view.innerHTML = '<div class="page narrow"><div class="empty">Loading the lesson…</div></div>';
   const q = await loadQuarterly();
@@ -271,7 +297,9 @@ async function renderDay(view, wn, dn) {
   tmp.innerHTML = await linkRefs(lessonHtml(day.md));
   [...tmp.children].filter((el) => el.tagName !== 'HR').forEach((el, i) => {
     el.dataset.p = i;
-    if (hl[i]) el.dataset.hl = hl[i];
+    splitSentences(el, i);
+    if (hl[i]) el.dataset.hl = hl[i]; // older whole-paragraph highlight
+    el.querySelectorAll('[data-s]').forEach((sp) => { if (hl[sp.dataset.s]) sp.dataset.hl = hl[sp.dataset.s]; });
     if (notes[i]) el.insertAdjacentHTML('afterend', noteBox(i, notes[i]));
   });
   const flat = q.weeks.flatMap((x) => x.days.map((d) => ({ w: x.n, d: d.n, title: d.title })));
@@ -290,40 +318,54 @@ async function renderDay(view, wn, dn) {
       <h2 class="q-title">${esc(day.title)}</h2>
       <div class="q-text" id="qText">${tmp.innerHTML}</div>
     </article>
-    <p class="muted small" style="margin:8px 2px 0">Tap a paragraph to highlight it or add your own note.</p>
+    <p class="muted small" style="margin:8px 2px 0">Tap sentences to highlight them (¶ All picks the whole paragraph), or add your own note.</p>
     <div class="row q-nav">${navLink(prev, `‹ ${prev ? DAYS[prev.d - 1] : ''}`)}${navLink(next, `${next ? DAYS[next.d - 1] : ''} ›`)}</div>
     <p class="muted small">${CREDIT}</p>
     <div class="verse-bar q-bar" id="qBar" hidden><div class="vb-top"><b></b><span class="spacer"></span>
-      <button class="btn small hl-open" type="button" data-hlopen>🖍 Highlight</button><button class="btn small hl-open" type="button" data-note-add>📝 Note</button>
+      <button class="btn small hl-open" type="button" data-hlopen>🖍 Highlight</button><button class="btn small hl-open" type="button" data-para title="Pick the whole paragraph">¶ All</button><button class="btn small hl-open" type="button" data-note-add>📝 Note</button>
       <button type="button" class="vb-x" data-clear aria-label="Clear selection">✕</button></div></div>
   </div>`;
   const text = $('#qText', view), bar = $('#qBar', view);
   const asks = text.querySelectorAll('.q-question');
   if (asks.length > 1 && dn > 1 && dn < 7) asks[asks.length - 1].classList.add('q-apply');
+  // Picked sentences, as "paragraph.sentence" ids.
   const picked = new Set();
+  const paraOf = (id) => id.split('.')[0];
   const refresh = () => {
-    text.querySelectorAll('[data-p]').forEach((el) => el.classList.toggle('picked', picked.has(el.dataset.p)));
+    text.querySelectorAll('[data-s]').forEach((sp) => sp.classList.toggle('picked', picked.has(sp.dataset.s)));
+    const paras = new Set([...picked].map(paraOf));
     bar.hidden = !picked.size;
-    $('b', bar).textContent = picked.size === 1 ? '1 paragraph' : `${picked.size} paragraphs`;
-    $('[data-note-add]', bar).hidden = picked.size !== 1;
+    $('b', bar).textContent = `✓ ${picked.size}`;
+    $('[data-note-add]', bar).hidden = paras.size !== 1;
   };
   text.onclick = (e) => {
     if (e.target.closest('a')) return;
     const note = e.target.closest('.q-note');
     if (note) return editNote(note.dataset.note);
-    const el = e.target.closest('[data-p]');
-    if (!el) return;
-    picked.has(el.dataset.p) ? picked.delete(el.dataset.p) : picked.add(el.dataset.p);
+    const sp = e.target.closest('[data-s]');
+    if (!sp) return;
+    const id = sp.dataset.s;
+    picked.has(id) ? picked.delete(id) : picked.add(id);
     refresh();
   };
   $('[data-clear]', bar).onclick = () => { picked.clear(); refresh(); };
+  // Pick every sentence of the paragraphs already touched.
+  $('[data-para]', bar).onclick = () => {
+    for (const p of new Set([...picked].map(paraOf))) text.querySelectorAll(`[data-p="${p}"] [data-s]`).forEach((sp) => picked.add(sp.dataset.s));
+    refresh();
+  };
   $('[data-hlopen]', bar).onclick = () => {
-    const now = picked.size === 1 ? hl[[...picked][0]] || '' : '';
+    const now = picked.size === 1 ? hl[[...picked][0]] || hl[paraOf([...picked][0])] || '' : '';
     highlightSheet(`${dayName}, Lesson ${wn}`, now, (colour) => {
-      for (const p of picked) {
-        if (colour) hl[p] = colour; else delete hl[p];
-        const el = text.querySelector(`[data-p="${p}"]`);
-        if (colour) el.dataset.hl = colour; else delete el.dataset.hl;
+      for (const id of picked) {
+        const p = paraOf(id);
+        // A whole-paragraph mark from before becomes marks on each of its sentences.
+        if (hl[p]) {
+          text.querySelectorAll(`[data-p="${p}"] [data-s]`).forEach((sp) => { hl[sp.dataset.s] = hl[sp.dataset.s] || hl[p]; sp.dataset.hl = hl[sp.dataset.s]; });
+          delete hl[p]; delete text.querySelector(`[data-p="${p}"]`).dataset.hl;
+        }
+        if (colour) hl[id] = colour; else delete hl[id];
+        text.querySelectorAll(`[data-s="${id}"]`).forEach((sp) => { if (colour) sp.dataset.hl = colour; else delete sp.dataset.hl; });
       }
       setMarks(HL, key, hl);
       picked.clear(); refresh();
@@ -336,7 +378,7 @@ async function renderDay(view, wn, dn) {
     if (val) toast('Note saved.');
     renderDay(view, wn, dn);
   });
-  $('[data-note-add]', bar).onclick = () => { const p = [...picked][0]; picked.clear(); refresh(); editNote(p); };
+  $('[data-note-add]', bar).onclick = () => { const p = paraOf([...picked][0]); picked.clear(); refresh(); editNote(p); };
   $('#notesToggle', view).onclick = () => {
     localStorage.setItem(NOTES_ON, notesShown() ? '0' : '1');
     const on = notesShown(), t = $('#notesToggle', view);

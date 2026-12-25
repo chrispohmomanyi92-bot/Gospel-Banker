@@ -936,7 +936,8 @@ dialog.hymn-find { min-height: 60dvh; }
 .q-notes-toggle.on { border-color: var(--gold); background: var(--gold-soft); }
 .q-notes-toggle b { color: var(--gold); }
 .q-text [data-p] { cursor: pointer; border-radius: 4px; transition: background .15s; }
-.q-text [data-p].picked { outline: 2px dashed var(--gold); outline-offset: 2px; }
+.q-text [data-s] { cursor: pointer; border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.q-text [data-s].picked { background: color-mix(in srgb, var(--gold) 28%, transparent); outline: 1px dashed var(--gold); }
 .q-text [data-hl="red"] { background: var(--hl-red); }
 .q-text [data-hl="green"] { background: var(--hl-green); }
 .q-text [data-hl="blue"] { background: var(--hl-blue); }
@@ -946,6 +947,7 @@ dialog.hymn-find { min-height: 60dvh; }
 .q-text [data-hl="purple"] { background: var(--hl-purple); }
 .q-text [data-hl="orange"] { background: var(--hl-orange); }
 .q-text [data-hl="pink"] { background: var(--hl-pink); }
+.q-text [data-s][data-hl].picked { outline: 2px dashed var(--ink); }
 .q-text [data-hl="underline"] { text-decoration: underline 2px var(--gold); text-underline-offset: 4px; }
 .q-text .q-note { margin: -4px 0 14px; padding: 10px 12px; border: 1px dashed var(--gold); border-radius: 12px; background: var(--gold-soft); cursor: pointer; }
 .q-text .q-note[hidden] { display: none; }
