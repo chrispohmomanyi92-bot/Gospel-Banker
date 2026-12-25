@@ -497,7 +497,8 @@ main#view { padding-bottom: 72px; }
 }
 
 /* ---------- Word & worship: Bible, hymnal, EGW ---------- */
-.word-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.word-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 700px) { .word-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .word-tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 6px 10px; box-shadow: var(--shadow); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; min-width: 0; text-decoration: none; color: var(--ink); }
 .word-tile b { font-size: .88rem; line-height: 1.2; margin-top: 4px; }
 .word-tile .wt-sub { font-size: .72rem; color: var(--muted); line-height: 1.25; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -869,3 +870,28 @@ dialog.hymn-find { min-height: 60dvh; }
   :root:not([data-theme="light"]) .ostatus.done, :root:not([data-theme="light"]) .status.s-shortlisted { background: #15301c; color: #8fd69a; border-color: #285a33; }
   :root:not([data-theme="light"]) .ostatus.bad, :root:not([data-theme="light"]) .tracker.cancelled, :root:not([data-theme="light"]) .suspended-bar { background: #3a1716; color: #ffaba4; border-color: #66302c; }
 }
+
+/* Sabbath School quarterly */
+.quarterly .q-hero { --q: #2e4161; margin: 8px 0 12px; padding: 18px 18px 16px; border-radius: var(--radius); color: #fff; background: linear-gradient(135deg, var(--q), color-mix(in srgb, var(--q) 55%, #000)); box-shadow: var(--shadow); }
+.quarterly .q-hero .eyebrow { color: #f3d48a; }
+.quarterly .q-hero h2 { margin: 4px 0 2px; font-size: 1.45rem; line-height: 1.2; }
+.quarterly .q-sub { opacity: .85; font-size: .88rem; }
+.quarterly .eyebrow { font-size: .72rem; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--gold); }
+.q-week h3 { margin: 4px 0 10px; font-size: 1.15rem; }
+.q-line { margin: 8px 0; }
+.q-line > b { display: block; font-size: .8rem; color: var(--muted); margin-bottom: 4px; }
+.q-refs { display: flex; flex-wrap: wrap; gap: 6px; }
+.q-ref { display: inline-block; padding: 3px 10px; border-radius: 999px; background: var(--gold-soft); color: var(--ink); text-decoration: none; font-size: .85rem; font-weight: 600; }
+.q-ref.plain { font-weight: 400; }
+.q-days { list-style: none; padding: 0; margin: 12px 0; border-top: 1px solid var(--line); }
+.q-days li { display: flex; gap: 12px; padding: 9px 4px; border-bottom: 1px solid var(--line); align-items: baseline; }
+.q-days li.today { background: var(--gold-soft); border-radius: 8px; }
+.q-day { width: 82px; flex: none; font-weight: 700; font-size: .85rem; }
+.q-day small { display: block; font-weight: 400; color: var(--muted); }
+.q-dt { flex: 1; min-width: 0; }
+.q-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.q-actions .btn { text-decoration: none; }
+.q-list .card { gap: 12px; text-decoration: none; color: var(--ink); margin-bottom: 8px; padding: 10px 14px; }
+.q-list .card.now { border-color: var(--gold); }
+.q-list .card.open { background: var(--surface-2); }
+.q-num { width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--gold-soft); color: var(--gold); font-weight: 700; }

@@ -6,6 +6,7 @@ import { renderOrders } from './orders.js';
 import { renderJobs, decorateJobCards } from './jobs.js';
 import { renderBible, lastRead, lastLabel, parseRef } from './bible.js';
 import { renderHymnal } from './hymnal.js';
+import { renderQuarterly, homeLabel as quarterlyLabel, loadQuarterly } from './quarterly.js';
 import { saveLibraryOffline } from './library-offline.js';
 import { membersAdminHtml, wireMembersAdmin } from './members.js';
 import { openReport, setBlocked, confirmBlock, blockedListHtml, wireBlockedList, reportsAdminHtml, handleReportClick } from './safety.js';
@@ -184,7 +185,7 @@ async function route() {
   if (!state.user || location.hash.startsWith('#/reset/')) return;
   const [, rawTab = 'feed', ...rest] = location.hash.split('/');
   const tab = rawTab.split('?')[0];
-  document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === ({ orders: 'stores', jobs: 'library', bible: 'feed', hymnal: 'feed' }[tab] || tab)));
+  document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === ({ orders: 'stores', jobs: 'library', bible: 'feed', hymnal: 'feed', quarterly: 'feed' }[tab] || tab)));
   const view = $('#view');
   view.scrollTop = 0;
   try {
@@ -195,6 +196,7 @@ async function route() {
     else if (tab === 'jobs') await renderJobs(view, rest.map((r) => r.split('?')[0]));
     else if (tab === 'bible') await renderBible(view, rest.map((r) => r.split('?')[0]));
     else if (tab === 'hymnal') await renderHymnal(view, rest.map((r) => r.split('?')[0]));
+    else if (tab === 'quarterly') await renderQuarterly(view, rest.map((r) => r.split('?')[0]));
     else if (tab === 'chats') await renderChats(view, rest[0]);
     else if (tab === 'library') await (rest[0] ? renderSection(view, rest[0]) : renderLibrary(view));
     else if (tab === 'profile') await renderProfile(view, rest[0]);
@@ -250,6 +252,7 @@ async function renderFeed(view, kind) {
         <a class="word-tile bible" href="${last ? `#/bible/${last.book}/${last.chapter}` : '#/bible'}"><span class="wc-ico">📖</span><b>Holy Bible</b><span class="wt-sub">${last ? esc(lastLabel(last)) : 'KJV'}</span><span class="wt-go">Read ›</span></a>
         <a class="word-tile hymnal" href="#/hymnal"><span class="wc-ico">🎵</span><b>SDA Hymnal</b><span class="wt-sub">Words & music</span><span class="wt-go">Open ›</span></a>
         <a class="word-tile egw" href="#/library/egw"><span class="wc-ico">📜</span><b>EGW Writings</b><span class="wt-sub">E. G. White</span><span class="wt-go">Open ›</span></a>
+        <a class="word-tile quarterly" href="#/quarterly"><span class="wc-ico">📘</span><b>Sabbath School</b><span class="wt-sub" id="ssLabel">${esc(quarterlyLabel())}</span><span class="wt-go">Study ›</span></a>
       </div>
     </section>
     <nav class="quick">${QUICK.map(([k, i, l]) => k.startsWith('#')
@@ -288,6 +291,7 @@ async function renderFeed(view, kind) {
       <div class="seg">${[['', 'All'], ['prayer', '🙏 Prayer'], ['testimony', '🙌 Testimonies'], ['post', '✏️ Posts']].map(([k, l]) => `<a class="${(kind || '') === k ? 'active' : ''}" href="#/feed${k ? '/' + k : ''}">${l}</a>`).join('')}</div>
       <div id="posts"></div>
     </section></div>`;
+  loadQuarterly().then(() => { const l = $('#ssLabel'); if (l) l.textContent = quarterlyLabel(); }).catch(() => {});
   const form = $('#composer');
   const ta = $('textarea', form);
   const open = () => form.classList.add('open');
@@ -337,7 +341,7 @@ function drawLauncher() {
   const el = $('#launcher');
   if (!el) return;
   const unread = state.convs.reduce((n, c) => n + (c.unread || 0), 0);
-  const fixed = [['#/bible', '📖', 'KJV Bible'], ['#/hymnal', '🎵', 'SDA Hymnal'], ['#/library/egw', '📜', 'EGW Writings'], ['#/videos', '🎬', 'Videos'], ['#/videos/channels', '📺', 'Channels'], ['#/videos/preachers', '🎤', 'Preachers & authors'],
+  const fixed = [['#/bible', '📖', 'KJV Bible'], ['#/hymnal', '🎵', 'SDA Hymnal'], ['#/library/egw', '📜', 'EGW Writings'], ['#/quarterly', '📘', 'Sabbath School'], ['#/videos', '🎬', 'Videos'], ['#/videos/channels', '📺', 'Channels'], ['#/videos/preachers', '🎤', 'Preachers & authors'],
     ['#/stores', '🛍️', 'Member stores'], ['#/orders', '🧾', 'My orders'], ['#/videos/downloads', '⬇️', 'Downloads'], ['#/chats', '💬', 'Chats', unread]];
   const secs = state.sections.filter((s) => s.key !== 'egw').map((s) => [`#/library/${s.key}`, s.icon, s.label, 0, s.count]);
   el.innerHTML = [...fixed, ...secs].map(([href, icon, label, badge]) =>
