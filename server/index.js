@@ -15,6 +15,7 @@ import { registerJobRoutes } from './jobs.js';
 import { registerHymnRoutes } from './hymns.js';
 import { registerSafetyRoutes, NOT_BLOCKED, blockedIds, blockedBetween, suspendedUntil } from './safety.js';
 import { registerBibleNoteRoutes } from './bible-notes.js';
+import { registerQuarterlyRoutes } from './quarterly.js';
 import { registerPasswordResetRoutes, EMAIL_RE } from './password-reset.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || randomBytes(32).toString('hex');
@@ -437,6 +438,7 @@ registerDonateRoutes(app, { auth });
 registerJobRoutes(app, { auth, isStaff, screen, directMessage });
 registerHymnRoutes(app, { auth, staffOnly });
 registerBibleNoteRoutes(app, { auth, isStaff });
+registerQuarterlyRoutes(app);
 registerPasswordResetRoutes(app, { wrap, sign, selfUser });
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
