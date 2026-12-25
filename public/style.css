@@ -953,3 +953,18 @@ dialog.hymn-find { min-height: 60dvh; }
 .q-note-tag { display: block; font-family: system-ui, sans-serif; font-size: .72rem; font-weight: 700; color: var(--gold); }
 .q-bar { position: sticky; bottom: 10px; z-index: 5; }
 .q-note-dlg textarea { width: 100%; font-family: Georgia, serif; font-style: italic; font-size: 1rem; }
+
+/* Word & worship: each tile in its own colour (light glow at the top, deeper at the bottom) */
+.word-tile { --t1: #2f4f8f; --t2: #14284b; --tg: #f3d48a; position: relative; overflow: hidden; color: #fff; border: 0;
+  background: radial-gradient(120% 80% at 50% 0%, rgba(255,255,255,.22), transparent 60%), linear-gradient(160deg, var(--t1), var(--t2));
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--t2) 35%, transparent); }
+.word-tile::after { content: ''; position: absolute; right: -28px; bottom: -28px; width: 96px; height: 96px; border-radius: 50%; background: rgba(255,255,255,.08); pointer-events: none; }
+.word-tile.bible { --t1: #b8402f; --t2: #6e1a1a; --tg: #ffd27a; }
+.word-tile.hymnal { --t1: #8a4fd1; --t2: #44206f; --tg: #f2c6ff; }
+.word-tile.egw { --t1: #b9822e; --t2: #6b4313; --tg: #fff0c9; }
+.word-tile.quarterly { --t1: #2f7fbf; --t2: #173d6b; --tg: #bfe6ff; }
+.word-tile b { color: #fff; }
+.word-tile .wt-sub { color: var(--tg); opacity: .95; }
+.word-tile .wc-ico { background: rgba(255,255,255,.18); box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); }
+.word-tile .wt-go { background: #fff; color: var(--t2); }
+.word-tile:hover, .word-tile:focus-visible { border-color: transparent; filter: brightness(1.06); }
