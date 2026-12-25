@@ -1,8 +1,8 @@
 // Sabbath School quarterly: this quarter's lessons, each week's daily readings with the
 // full lesson text, and Bible texts that open in the app's KJV Bible.
 // The Adult Sabbath School Bible Study Guide is © General Conference of SDA.
-import { api, esc } from './app.js';
-import { parseRef } from './bible.js';
+import { api, esc, toast } from './app.js';
+import { parseRef, highlightSheet, hlStyle } from './bible.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const SAVED = 'gb_quarterly';
@@ -12,19 +12,38 @@ const DAYS = ['Sabbath', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday',
 export const savedQuarterly = () => { try { return JSON.parse(localStorage.getItem(SAVED) || 'null'); } catch { return null; } };
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-// The quarter for today. Falls back to the copy saved on this phone when offline.
+// The quarter for today. Falls back to the copy saved on this phone when offline,
+// including the next quarter once it has started (it is saved in the last days of the old one).
+const NEXT = 'gb_quarterly_next';
+const readJson = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+const writeJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+export const nextQuarterId = (id) => { const [y, q] = id.split('-').map(Number); return q === 4 ? `${y + 1}-01` : `${y}-0${q + 1}`; };
+const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 864e5);
+
 export async function loadQuarterly() {
   const day = localDay();
   const saved = savedQuarterly();
   if (saved && saved.start <= day && day <= saved.end && saved._at && Date.now() - saved._at < 12 * 3600e3) return saved;
   try {
     const q = await api(`/quarterly?today=${day}`);
-    try { localStorage.setItem(SAVED, JSON.stringify({ ...q, _at: Date.now() })); } catch {}
+    writeJson(SAVED, { ...q, _at: Date.now() });
+    afterLoad(q, day);
     return q;
   } catch (err) {
+    const next = readJson(NEXT);
+    if (next && saved && day > saved.end && next.start <= day) { writeJson(SAVED, next); return next; }
     if (saved) return saved;
     throw err;
   }
+}
+// Save this quarter for offline reading and, in its last 10 days, the next one too,
+// so the new lessons are on the phone on the first Sabbath even without internet.
+function afterLoad(q, day) {
+  saveQuarterOffline(q).then(async () => {
+    if (daysBetween(day, q.end) > 10) return;
+    const next = await api(`/quarterly?id=${nextQuarterId(q.id)}`).catch(() => null);
+    if (next?.weeks?.length) { writeJson(NEXT, next); await saveQuarterOffline(next); }
+  }).catch(() => {});
 }
 
 // The lesson that covers a day (or the next one, or the last one).
@@ -98,33 +117,95 @@ export async function renderQuarterly(view, args) {
       </div>
       <p class="muted small" style="margin:8px 0 0">Tap a day to read it, or a Bible text to open it in the King James Version.</p>
     </section>
+    <p class="offline-status small" data-ss-status>${statusLine(q.id)}</p>
     <h3 class="bible-h">All lessons this quarter</h3>
     <div class="q-list">${q.weeks.map((x) => `<a class="card row ${x === now ? 'now' : ''} ${x === w ? 'open' : ''}" href="#/quarterly/${x.n}">
       <span class="q-num">${x.n}</span><div style="flex:1;min-width:0"><b>${esc(x.title)}</b><div class="muted small">${esc(range(x.start, x.end))}${x === now ? ' · This week' : ''}</div></div><span>›</span></a>`).join('')}</div>
     <p class="muted small">${CREDIT}</p>
   </div>`;
   if (args[0]) $('.q-week', view)?.scrollIntoView({ block: 'start' });
-  saveWeekOffline(q, now);
+  saveQuarterOffline(q).catch(() => {});
 }
 
-// ---------- one day's lesson ----------
-const dayKey = (id, w, d) => `gb_ss_${id}_${w}_${d}`;
-async function lessonDay(id, w, d) {
-  let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(dayKey(id, w, d)) || 'null'); } catch {}
-  if (saved) return saved;
-  const day = await api(`/quarterly/${id}/${w}/${d}`);
-  try { localStorage.setItem(dayKey(id, w, d), JSON.stringify(day)); } catch {}
-  return day;
-}
-// Keep this week's seven days on the phone so they can be read offline; drop older ones.
-async function saveWeekOffline(q, w) {
-  if (!w || !navigator.onLine) return;
+// ---------- offline copy of the whole quarter ----------
+// One file per quarter (/api/quarterly/<id>/all) in the same "gospel-banker-library" cache as
+// the Bible and EGW commentary, so it survives app updates. Old quarters are removed.
+const LIBRARY = 'gospel-banker-library';
+const OFF_KEY = 'gb_ss_offline'; // { "<quarter id>": saved time }
+const allUrl = (id) => `/api/quarterly/${id}/all`;
+const memAll = new Map();
+let saving = null;
+const offStatus = () => readJson(OFF_KEY) || {};
+
+async function cachedAll(id) {
+  if (memAll.has(id)) return memAll.get(id);
+  if (!('caches' in window)) return null;
   try {
-    const keep = new Set(w.days.map((d) => dayKey(q.id, w.n, d.n)));
-    for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k?.startsWith('gb_ss_') && !keep.has(k)) localStorage.removeItem(k); }
-  } catch {}
-  for (const d of w.days) await lessonDay(q.id, w.n, d.n).catch(() => {});
+    const hit = await (await caches.open(LIBRARY)).match(allUrl(id));
+    const all = hit ? await hit.json() : null;
+    if (all) memAll.set(id, all);
+    return all;
+  } catch { return null; }
+}
+export async function saveQuarterOffline(q, { force = false } = {}) {
+  if (!q?.id || !('caches' in window) || !navigator.onLine) return;
+  if (!force && offStatus()[q.id]) return;
+  if (saving) return saving;
+  saving = (async () => {
+    const cache = await caches.open(LIBRARY);
+    const res = await fetch(allUrl(q.id));
+    if (!res.ok) throw new Error('not saved');
+    await cache.put(allUrl(q.id), res.clone());
+    memAll.set(q.id, await res.json());
+    await cache.add(`/api/quarterly/${q.id}/cover.png`).catch(() => {});
+    // Keep only this quarter and the next one.
+    const keep = [q.id, nextQuarterId(q.id), savedQuarterly()?.id].filter(Boolean);
+    for (const req of await cache.keys()) {
+      const m = new URL(req.url).pathname.match(/^\/api\/quarterly\/(\d{4}-0\d)\//);
+      if (m && !keep.includes(m[1])) await cache.delete(req);
+    }
+    const st = offStatus();
+    for (const k of Object.keys(st)) if (!keep.includes(k)) delete st[k];
+    writeJson(OFF_KEY, { ...st, [q.id]: Date.now() });
+    document.querySelectorAll('[data-ss-status]').forEach((el) => { el.textContent = statusLine(q.id); });
+  })().finally(() => { saving = null; });
+  return saving;
+}
+const statusLine = (id) => ('caches' in window ? (offStatus()[id] ? '✓ Whole quarter saved on this phone. Works without internet.' : '⬇️ Saving this quarter for offline reading…') : '');
+
+async function lessonDay(id, w, d) {
+  const all = await cachedAll(id);
+  const hit = all?.days?.find((x) => x.week === w && x.day === d);
+  if (hit) return hit;
+  return api(`/quarterly/${id}/${w}/${d}`);
+}
+
+// ---------- highlights and my notes (kept on this phone) ----------
+const HL = 'gb_ss_hl', NOTES = 'gb_ss_notes', NOTES_ON = 'gb_ss_notes_on';
+const pageKey = (id, w, d) => `${id}:${w}:${d}`;
+const getMarks = (store, key) => (readJson(store) || {})[key] || {};
+function setMarks(store, key, marks) {
+  const all = readJson(store) || {};
+  if (Object.keys(marks).length) all[key] = marks; else delete all[key];
+  writeJson(store, all);
+}
+const notesShown = () => localStorage.getItem(NOTES_ON) !== '0';
+const noteBox = (p, text) => `<aside class="q-note" data-note="${p}"${notesShown() ? '' : ' hidden'}><span class="q-note-tag">📝 My note</span><p>${esc(text).replace(/\n/g, '<br>')}</p></aside>`;
+
+function noteDialog(text, onSave) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'sheet q-note-dlg';
+  dlg.innerHTML = `<form method="dialog"><div class="sheet-head"><h3>${text ? 'Edit my note' : 'Add a note'}</h3></div>
+    <p class="muted small" style="margin:0 0 8px">Only you can see your notes. They are saved on this phone.</p>
+    <textarea name="t" rows="6" maxlength="4000" placeholder="Write your thoughts on this paragraph…">${esc(text || '')}</textarea>
+    <div class="row" style="gap:8px;margin-top:10px">${text ? '<button type="button" class="btn ghost small" data-del>🗑 Delete</button>' : ''}<span class="spacer"></span>
+      <button type="button" class="btn ghost small" data-cancel>Cancel</button><button class="btn small" data-save>Save</button></div></form>`;
+  const ta = dlg.querySelector('textarea');
+  dlg.querySelector('[data-cancel]').onclick = () => dlg.close();
+  dlg.querySelector('[data-del]')?.addEventListener('click', () => { dlg.close(); onSave(''); });
+  dlg.querySelector('form').onsubmit = (e) => { e.preventDefault(); dlg.close(); onSave(ta.value.trim()); };
+  document.body.append(dlg); dlg.showModal(); ta.focus();
+  dlg.onclose = () => dlg.remove();
 }
 
 // The lesson Markdown -> HTML. Text is escaped first; only the few marks lessons use are kept.
@@ -183,24 +264,83 @@ async function renderDay(view, wn, dn) {
   const w = q.weeks.find((x) => x.n === wn);
   if (!w) { location.hash = '#/quarterly'; return; }
   const day = await lessonDay(q.id, wn, dn);
-  const body = await linkRefs(lessonHtml(day.md));
+  const key = pageKey(q.id, wn, dn);
+  const hl = getMarks(HL, key), notes = getMarks(NOTES, key);
+  // Every paragraph, question and heading gets a number, used for its highlight and note.
+  const tmp = document.createElement('div');
+  tmp.innerHTML = await linkRefs(lessonHtml(day.md));
+  [...tmp.children].filter((el) => el.tagName !== 'HR').forEach((el, i) => {
+    el.dataset.p = i;
+    if (hl[i]) el.dataset.hl = hl[i];
+    if (notes[i]) el.insertAdjacentHTML('afterend', noteBox(i, notes[i]));
+  });
   const flat = q.weeks.flatMap((x) => x.days.map((d) => ({ w: x.n, d: d.n, title: d.title })));
   const i = flat.findIndex((x) => x.w === wn && x.d === dn);
   const prev = flat[i - 1], next = flat[i + 1];
   const navLink = (x, label) => x ? `<a class="btn ghost small" href="#/quarterly/${x.w}/${x.d}">${label}</a>` : '<span></span>';
   const dayName = dn === 1 ? 'Sabbath Afternoon' : DAYS[dn - 1] || '';
   const longDate = day.date ? fmt(day.date, { month: 'long', day: 'numeric' }) : '';
-  view.innerHTML = `<div class="page narrow quarterly q-reader" style="--q:${esc(q.color)}">
-    <a href="#/quarterly/${wn}" class="muted small" style="text-decoration:none">← Lesson ${wn}: ${esc(w.title)}</a>
+  const count = Object.keys(notes).length;
+  view.innerHTML = `<div class="page narrow quarterly q-reader" style="--q:${esc(q.color)};${hlStyle}">
+    <div class="row q-top"><a href="#/quarterly/${wn}" class="muted small" style="text-decoration:none">← Lesson ${wn}</a><span class="spacer"></span>
+      <button type="button" class="q-notes-toggle${notesShown() ? ' on' : ''}" id="notesToggle" aria-pressed="${notesShown()}">📝 My notes${count ? ` (${count})` : ''}: <b>${notesShown() ? 'Shown' : 'Hidden'}</b></button></div>
     <article class="q-sheet">
       <div class="q-runhead"><span>${dayName}${day.date === localDay() ? ' · Today' : ''}</span><span>${esc(longDate)}</span></div>
       ${dn === 1 ? `<div class="q-lessonno"><span>Lesson ${wn}</span><i>*${esc(range(w.start, w.end).replace(/ – /, '–'))}</i></div>` : ''}
       <h2 class="q-title">${esc(day.title)}</h2>
-      <div class="q-text">${body}</div>
+      <div class="q-text" id="qText">${tmp.innerHTML}</div>
     </article>
+    <p class="muted small" style="margin:8px 2px 0">Tap a paragraph to highlight it or add your own note.</p>
     <div class="row q-nav">${navLink(prev, `‹ ${prev ? DAYS[prev.d - 1] : ''}`)}${navLink(next, `${next ? DAYS[next.d - 1] : ''} ›`)}</div>
     <p class="muted small">${CREDIT}</p>
+    <div class="verse-bar q-bar" id="qBar" hidden><div class="vb-top"><b></b><span class="spacer"></span>
+      <button class="btn small hl-open" type="button" data-hlopen>🖍 Highlight</button><button class="btn small hl-open" type="button" data-note-add>📝 Note</button>
+      <button type="button" class="vb-x" data-clear aria-label="Clear selection">✕</button></div></div>
   </div>`;
-  const asks = view.querySelectorAll('.q-question');
+  const text = $('#qText', view), bar = $('#qBar', view);
+  const asks = text.querySelectorAll('.q-question');
   if (asks.length > 1 && dn > 1 && dn < 7) asks[asks.length - 1].classList.add('q-apply');
+  const picked = new Set();
+  const refresh = () => {
+    text.querySelectorAll('[data-p]').forEach((el) => el.classList.toggle('picked', picked.has(el.dataset.p)));
+    bar.hidden = !picked.size;
+    $('b', bar).textContent = picked.size === 1 ? '1 paragraph' : `${picked.size} paragraphs`;
+    $('[data-note-add]', bar).hidden = picked.size !== 1;
+  };
+  text.onclick = (e) => {
+    if (e.target.closest('a')) return;
+    const note = e.target.closest('.q-note');
+    if (note) return editNote(note.dataset.note);
+    const el = e.target.closest('[data-p]');
+    if (!el) return;
+    picked.has(el.dataset.p) ? picked.delete(el.dataset.p) : picked.add(el.dataset.p);
+    refresh();
+  };
+  $('[data-clear]', bar).onclick = () => { picked.clear(); refresh(); };
+  $('[data-hlopen]', bar).onclick = () => {
+    const now = picked.size === 1 ? hl[[...picked][0]] || '' : '';
+    highlightSheet(`${dayName}, Lesson ${wn}`, now, (colour) => {
+      for (const p of picked) {
+        if (colour) hl[p] = colour; else delete hl[p];
+        const el = text.querySelector(`[data-p="${p}"]`);
+        if (colour) el.dataset.hl = colour; else delete el.dataset.hl;
+      }
+      setMarks(HL, key, hl);
+      picked.clear(); refresh();
+    });
+  };
+  const editNote = (p) => noteDialog(notes[p] || '', (val) => {
+    if (val) notes[p] = val; else delete notes[p];
+    setMarks(NOTES, key, notes);
+    if (val && !notesShown()) localStorage.setItem(NOTES_ON, '1');
+    if (val) toast('Note saved.');
+    renderDay(view, wn, dn);
+  });
+  $('[data-note-add]', bar).onclick = () => { const p = [...picked][0]; picked.clear(); refresh(); editNote(p); };
+  $('#notesToggle', view).onclick = () => {
+    localStorage.setItem(NOTES_ON, notesShown() ? '0' : '1');
+    const on = notesShown(), t = $('#notesToggle', view);
+    text.querySelectorAll('.q-note').forEach((n) => { n.hidden = !on; });
+    t.classList.toggle('on', on); t.setAttribute('aria-pressed', on); $('b', t).textContent = on ? 'Shown' : 'Hidden';
+  };
 }

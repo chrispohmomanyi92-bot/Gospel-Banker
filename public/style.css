@@ -929,3 +929,27 @@ dialog.hymn-find { min-height: 60dvh; }
 .q-nav .btn { text-decoration: none; }
 :root[data-theme="dark"] .q-text .q-question { border-left-color: var(--gold); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .q-text .q-question { border-left-color: var(--gold); } }
+
+/* Sabbath School: highlights and my notes */
+.q-top { align-items: center; gap: 8px; }
+.q-notes-toggle { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 12px; font-size: .82rem; cursor: pointer; }
+.q-notes-toggle.on { border-color: var(--gold); background: var(--gold-soft); }
+.q-notes-toggle b { color: var(--gold); }
+.q-text [data-p] { cursor: pointer; border-radius: 4px; transition: background .15s; }
+.q-text [data-p].picked { outline: 2px dashed var(--gold); outline-offset: 2px; }
+.q-text [data-hl="red"] { background: var(--hl-red); }
+.q-text [data-hl="green"] { background: var(--hl-green); }
+.q-text [data-hl="blue"] { background: var(--hl-blue); }
+.q-text [data-hl="cyan"] { background: var(--hl-cyan); }
+.q-text [data-hl="magenta"] { background: var(--hl-magenta); }
+.q-text [data-hl="yellow"] { background: var(--hl-yellow); }
+.q-text [data-hl="purple"] { background: var(--hl-purple); }
+.q-text [data-hl="orange"] { background: var(--hl-orange); }
+.q-text [data-hl="pink"] { background: var(--hl-pink); }
+.q-text [data-hl="underline"] { text-decoration: underline 2px var(--gold); text-underline-offset: 4px; }
+.q-text .q-note { margin: -4px 0 14px; padding: 10px 12px; border: 1px dashed var(--gold); border-radius: 12px; background: var(--gold-soft); cursor: pointer; }
+.q-text .q-note[hidden] { display: none; }
+.q-text .q-note p { margin: 2px 0 0; text-indent: 0; font-style: italic; font-size: .98rem; line-height: 1.55; }
+.q-note-tag { display: block; font-family: system-ui, sans-serif; font-size: .72rem; font-weight: 700; color: var(--gold); }
+.q-bar { position: sticky; bottom: 10px; z-index: 5; }
+.q-note-dlg textarea { width: 100%; font-family: Georgia, serif; font-style: italic; font-size: 1rem; }

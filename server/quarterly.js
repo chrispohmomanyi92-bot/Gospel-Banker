@@ -159,6 +159,21 @@ export function registerQuarterlyRoutes(app) {
       res.set('Cache-Control', 'public, max-age=604800').type('png').sendFile(resolve(file));
     } catch { res.status(502).end(); }
   });
+  // The whole quarter's lessons in one file, for reading offline.
+  app.get('/api/quarterly/:id/all', async (req, res) => {
+    const { id } = req.params;
+    if (!/^\d{4}-0[1-4]$/.test(id)) return res.status(400).json({ error: 'No such quarter.' });
+    try {
+      const q = await quarter(id);
+      if (!q) return res.status(404).json({ error: 'That quarter could not be found.' });
+      const jobs = q.weeks.flatMap((w) => w.days.map((d) => [w.n, d.n]));
+      const days = (await pool(jobs, 6, ([w, d]) => lessonDay(id, w, d).catch(() => null))).filter(Boolean);
+      if (days.length < jobs.length) return res.status(502).json({ error: 'Some lessons could not be loaded. Please try again later.' });
+      res.set('Cache-Control', 'no-cache').json({ ...q, days });
+    } catch {
+      res.status(502).json({ error: 'The lessons could not be loaded. Please try again later.' });
+    }
+  });
   app.get('/api/quarterly/:id/:week/:day', async (req, res) => {
     const { id, week, day } = req.params;
     if (!/^\d{4}-0[1-4]$/.test(id) || !/^\d{1,2}$/.test(week) || !/^[1-7]$/.test(day) || Number(week) < 1 || Number(week) > 14) return res.status(400).json({ error: 'No such lesson.' });

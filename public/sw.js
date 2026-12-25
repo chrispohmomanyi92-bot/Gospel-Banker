@@ -4,7 +4,7 @@
 //   across app updates so they never have to be downloaded twice. The app
 //   fills it in the background (see public/library-offline.js).
 // - Other /api calls and sockets always go to the network.
-const CACHE = 'gospel-banker-v51';
+const CACHE = 'gospel-banker-v52';
 const LIBRARY = 'gospel-banker-library';
 const SHELL = ['/', '/style.css', '/app.js', '/videos.js', '/offline.js', '/library-offline.js', '/donate.js', '/stores.js', '/countries.js', '/orders.js', '/jobs.js', '/bible.js', '/hymnal.js', '/quarterly.js', '/safety.js', '/members.js', '/hymnal/en.json', '/bible/kjv/books.json', '/icon.svg', '/manifest.webmanifest'];
 
@@ -12,7 +12,7 @@ const SHELL = ['/', '/style.css', '/app.js', '/videos.js', '/offline.js', '/libr
 const isLibraryFile = (p) => /^\/(bible|hymnal|vendor|fonts)\//.test(p);
 // Hymns that moderators add (other languages, uploaded sheet music): try the
 // network first so changes show, fall back to the saved copy when offline.
-const isLibraryData = (p) => /^\/api\/(hymnal\/languages|hymns)(\/|$)/.test(p) || p.startsWith('/media/scores/');
+const isLibraryData = (p) => /^\/api\/(hymnal\/languages|hymns|quarterly)(\/|$)/.test(p) || p.startsWith('/media/scores/');
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(
