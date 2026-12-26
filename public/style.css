@@ -931,8 +931,11 @@ dialog.hymn-find { min-height: 60dvh; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .q-text .q-question { border-left-color: var(--gold); } }
 
 /* Sabbath School: highlights and my notes */
-.q-top { align-items: center; gap: 8px; }
-.q-notes-toggle { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 12px; font-size: .82rem; cursor: pointer; }
+.q-top { align-items: center; gap: 6px; flex-wrap: wrap; row-gap: 6px; }
+.q-top > a { white-space: nowrap; }
+.q-top-btns { display: flex; gap: 6px; margin-left: auto; }
+.q-top-btns .q-notes-toggle { padding: 4px 10px; }
+.q-notes-toggle { white-space: nowrap; line-height: 1.3; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 12px; font-size: .82rem; cursor: pointer; }
 .q-notes-toggle.on { border-color: var(--gold); background: var(--gold-soft); }
 .q-notes-toggle b { color: var(--gold); }
 .q-text [data-p] { cursor: pointer; border-radius: 4px; transition: background .15s; }
@@ -993,4 +996,3 @@ dialog.sheet.q-note-dlg { margin: 12px auto auto; border-radius: var(--radius); 
 .q-pick-t b { display: block; line-height: 1.25; }
 .q-pick-t small, .q-pick-day small { display: block; color: var(--muted); font-size: .78rem; }
 .q-pick-day { width: 84px; flex: none; font-weight: 700; font-size: .9rem; }
-.q-top .q-notes-toggle + .q-notes-toggle { margin-left: 6px; }

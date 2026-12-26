@@ -385,9 +385,9 @@ async function renderDay(view, q, base, wn, dn, currentId) {
   const longDate = day.date ? fmt(day.date, { month: 'long', day: 'numeric' }) : '';
   const count = Object.keys(notes).length;
   view.innerHTML = `<div class="page narrow quarterly q-reader" style="--q:${esc(q.color)};${hlStyle}">
-    <div class="row q-top"><a href="${base}/${wn}" class="muted small" style="text-decoration:none">← Lesson ${wn}${base === '#/quarterly' ? '' : ' · ' + esc(q.human_date.split(' · ').pop())}</a><span class="spacer"></span>
-      <button type="button" class="q-notes-toggle on" id="lessonPick">📑 Lessons ▾</button>
-      <button type="button" class="q-notes-toggle${notesShown() ? ' on' : ''}" id="notesToggle" aria-pressed="${notesShown()}">📝 My notes${count ? ` (${count})` : ''}: <b>${notesShown() ? 'Shown' : 'Hidden'}</b></button></div>
+    <div class="row q-top"><a href="${base}/${wn}" class="muted small" style="text-decoration:none">← Lesson ${wn}</a>
+      <span class="q-top-btns"><button type="button" class="q-notes-toggle on" id="lessonPick">📑 Lessons ▾</button>
+      <button type="button" class="q-notes-toggle${notesShown() ? ' on' : ''}" id="notesToggle" aria-pressed="${notesShown()}">📝 Notes${count ? ` (${count})` : ''}: <b>${notesShown() ? 'Shown' : 'Hidden'}</b></button></span></div>
     <article class="q-sheet">
       <div class="q-runhead"><span>${dayName}${day.date === localDay() ? ' · Today' : ''}</span><span>${esc(longDate)}</span></div>
       ${dn === 1 ? `<div class="q-lessonno"><span>Lesson ${wn}</span><i>*${esc(range(w.start, w.end).replace(/ – /, '–'))}</i></div>` : ''}
