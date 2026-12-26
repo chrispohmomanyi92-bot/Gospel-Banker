@@ -214,11 +214,11 @@ const noteBox = (p, text) => `<aside class="q-note" data-note="${p}"${notesShown
 function noteDialog(text, onSave) {
   const dlg = document.createElement('dialog');
   dlg.className = 'sheet q-note-dlg';
-  dlg.innerHTML = `<form method="dialog"><div class="sheet-head"><h3>${text ? 'Edit my note' : 'Add a note'}</h3></div>
+  // Save sits at the top, so the phone keyboard can never hide it.
+  dlg.innerHTML = `<form method="dialog"><div class="sheet-head"><button type="button" class="btn ghost small" data-cancel>Cancel</button><h3>${text ? 'Edit my note' : 'Add a note'}</h3><button class="btn small" data-save>Save</button></div>
     <p class="muted small" style="margin:0 0 8px">Only you can see your notes. They are saved on this phone.</p>
     <textarea name="t" rows="6" maxlength="4000" placeholder="Write your thoughts on this paragraph…">${esc(text || '')}</textarea>
-    <div class="row" style="gap:8px;margin-top:10px">${text ? '<button type="button" class="btn ghost small" data-del>🗑 Delete</button>' : ''}<span class="spacer"></span>
-      <button type="button" class="btn ghost small" data-cancel>Cancel</button><button class="btn small" data-save>Save</button></div></form>`;
+    ${text ? '<div class="row" style="margin-top:10px"><button type="button" class="btn ghost small" data-del>🗑 Delete note</button></div>' : ''}</form>`;
   const ta = dlg.querySelector('textarea');
   dlg.querySelector('[data-cancel]').onclick = () => dlg.close();
   dlg.querySelector('[data-del]')?.addEventListener('click', () => { dlg.close(); onSave(''); });
@@ -303,6 +303,43 @@ function splitSentences(el, p) {
   });
 }
 
+// ---------- reading place ----------
+// Remembers which paragraph was on screen (and how far down) for each lesson day, so
+// coming back from a Bible text, or the next time it opens, lands on the same paragraph.
+const POS = 'gb_ss_pos', RETURN = 'gb_ss_return';
+const scrollerOf = (view) => (view.scrollHeight > view.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(view).overflowY) ? view : document.scrollingElement);
+function keepReadingPlace(view, text, label) {
+  const hash = location.hash.split('?')[0];
+  const scroller = scrollerOf(view);
+  const top0 = () => (scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top);
+  const save = () => {
+    if (!text.isConnected || location.hash.split('?')[0] !== hash) return;
+    const els = [...text.querySelectorAll('[data-p]')];
+    const el = els.find((e) => e.getBoundingClientRect().bottom > top0() + 70) || els[0];
+    if (!el) return;
+    const all = readJson(POS) || {};
+    all[hash] = { p: el.dataset.p, off: el.getBoundingClientRect().top - top0(), at: Date.now() };
+    // Keep the 60 most recent days only.
+    const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
+    for (const k of keys.slice(60)) delete all[k];
+    writeJson(POS, all);
+  };
+  // Go back to the saved paragraph.
+  const pos = (readJson(POS) || {})[hash];
+  const el = pos && text.querySelector(`[data-p="${pos.p}"]`);
+  if (el) requestAnimationFrame(() => { scroller.scrollTop += el.getBoundingClientRect().top - top0() - pos.off; });
+  sessionStorage.removeItem(RETURN);
+  let t = 0;
+  const onScroll = () => { if (!text.isConnected) return (scroller === document.scrollingElement ? window : scroller).removeEventListener('scroll', onScroll); clearTimeout(t); t = setTimeout(save, 250); };
+  (scroller === document.scrollingElement ? window : scroller).addEventListener('scroll', onScroll, { passive: true });
+  // Opening a Bible text: save the place now and let the Bible page offer a way back.
+  text.addEventListener('click', (e) => {
+    if (!e.target.closest('a.q-inref')) return;
+    save();
+    try { sessionStorage.setItem(RETURN, JSON.stringify({ hash, label })); } catch {}
+  }, true);
+}
+
 async function renderDay(view, q, base, wn, dn) {
   const w = q.weeks.find((x) => x.n === wn);
   if (!w) { location.hash = base; return; }
@@ -335,7 +372,7 @@ async function renderDay(view, q, base, wn, dn) {
       <h2 class="q-title">${esc(day.title)}</h2>
       <div class="q-text" id="qText">${tmp.innerHTML}</div>
     </article>
-    <p class="muted small" style="margin:8px 2px 0">Tap sentences to highlight them (¶ All picks the whole paragraph), or add your own note.</p>
+    <p class="muted small" style="margin:8px 2px 0">Tap a sentence to highlight it or to write your own note under its paragraph.</p>
     <div class="row q-nav">${navLink(prev, `‹ ${prev ? DAYS[prev.d - 1] : ''}`)}${navLink(next, `${next ? DAYS[next.d - 1] : ''} ›`)}</div>
     <p class="muted small">${CREDIT}</p>
     <div class="verse-bar q-bar" id="qBar" hidden><div class="vb-top"><b></b><span class="spacer"></span>
@@ -343,6 +380,7 @@ async function renderDay(view, q, base, wn, dn) {
       <button type="button" class="vb-x" data-clear aria-label="Clear selection">✕</button></div></div>
   </div>`;
   const text = $('#qText', view), bar = $('#qBar', view);
+  keepReadingPlace(view, text, `${dayName}, Lesson ${wn}`);
   const asks = text.querySelectorAll('.q-question');
   if (asks.length > 1 && dn > 1 && dn < 7) asks[asks.length - 1].classList.add('q-apply');
   // Picked sentences, as "paragraph.sentence" ids.
@@ -353,10 +391,18 @@ async function renderDay(view, q, base, wn, dn) {
     const paras = new Set([...picked].map(paraOf));
     bar.hidden = !picked.size;
     $('b', bar).textContent = `✓ ${picked.size}`;
-    $('[data-note-add]', bar).hidden = paras.size !== 1;
+    // A "write a note here" button right under the paragraph that was tapped.
+    text.querySelectorAll('.q-gap').forEach((g) => g.remove());
+    const lastP = [...paras].pop();
+    if (lastP != null) {
+      const at = text.querySelector(`.q-note[data-note="${lastP}"]`) || text.querySelector(`[data-p="${lastP}"]`);
+      at.insertAdjacentHTML('afterend', `<button type="button" class="q-gap" data-gap="${lastP}">📝 ${notes[lastP] ? 'Edit my note here' : 'Write a note here'}</button>`);
+    }
   };
   text.onclick = (e) => {
     if (e.target.closest('a')) return;
+    const gap = e.target.closest('.q-gap');
+    if (gap) { picked.clear(); refresh(); return editNote(gap.dataset.gap); }
     const note = e.target.closest('.q-note');
     if (note) return editNote(note.dataset.note);
     const sp = e.target.closest('[data-s]');
@@ -395,7 +441,7 @@ async function renderDay(view, q, base, wn, dn) {
     if (val) toast('Note saved.');
     renderDay(view, q, base, wn, dn);
   });
-  $('[data-note-add]', bar).onclick = () => { const p = paraOf([...picked][0]); picked.clear(); refresh(); editNote(p); };
+  $('[data-note-add]', bar).onclick = () => { const p = paraOf([...picked].pop()); picked.clear(); refresh(); editNote(p); };
   $('#notesToggle', view).onclick = () => {
     localStorage.setItem(NOTES_ON, notesShown() ? '0' : '1');
     const on = notesShown(), t = $('#notesToggle', view);
