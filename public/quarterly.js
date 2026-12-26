@@ -18,6 +18,8 @@ const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() +
 const NEXT = 'gb_quarterly_next';
 const readJson = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
 const writeJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const FIRST_QUARTER = '2026-01'; // the oldest quarter the lesson source still has
+export const prevQuarterId = (id) => { const [y, q] = id.split('-').map(Number); return q === 1 ? `${y - 1}-04` : `${y}-0${q - 1}`; };
 export const nextQuarterId = (id) => { const [y, q] = id.split('-').map(Number); return q === 4 ? `${y + 1}-01` : `${y}-0${q + 1}`; };
 const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 864e5);
 
@@ -103,7 +105,9 @@ export async function renderQuarterly(view, args) {
   const current = await loadQuarterly();
   const q = qid && qid !== current.id ? await loadById(qid) : current;
   const base = q === current ? '#/quarterly' : `#/quarterly/${q.id}`;
-  if (args[1]) return renderDay(view, q, base, Number(args[0]), Number(args[1]));
+  // ".../end" = the last day of that quarter (swiping back from the next quarter lands here).
+  if (args[0] === 'end') { const lw = q.weeks[q.weeks.length - 1]; args = [String(lw.n), String(lw.days[lw.days.length - 1].n)]; }
+  if (args[1]) return renderDay(view, q, base, Number(args[0]), Number(args[1]), current.id);
   const today = localDay();
   const now = q === current ? weekFor(q, today) : q.weeks[0];
   const w = q.weeks.find((x) => x.n === Number(args[0])) || now;
@@ -349,7 +353,7 @@ function keepReadingPlace(view, text, label) {
   }, true);
 }
 
-async function renderDay(view, q, base, wn, dn) {
+async function renderDay(view, q, base, wn, dn, currentId) {
   const w = q.weeks.find((x) => x.n === wn);
   if (!w) { location.hash = base; return; }
   const day = await lessonDay(q.id, wn, dn);
@@ -367,13 +371,22 @@ async function renderDay(view, q, base, wn, dn) {
   });
   const flat = q.weeks.flatMap((x) => x.days.map((d) => ({ w: x.n, d: d.n, title: d.title })));
   const i = flat.findIndex((x) => x.w === wn && x.d === dn);
-  const prev = flat[i - 1], next = flat[i + 1];
-  const navLink = (x, label) => x ? `<a class="btn ghost small" href="${base}/${x.w}/${x.d}">${label}</a>` : '<span></span>';
+  // Within the quarter, or on into the next / back into the previous quarter.
+  const qBase = (id) => (id === currentId ? '#/quarterly' : `#/quarterly/${id}`);
+  const nextQ = nextQuarterId(q.id), prevQ = prevQuarterId(q.id);
+  const nextOk = nextQ <= currentId || readJson(NEXT)?.id === nextQ;
+  const prevOk = prevQ >= FIRST_QUARTER;
+  const prev = flat[i - 1] ? { href: `${base}/${flat[i - 1].w}/${flat[i - 1].d}`, label: DAYS[flat[i - 1].d - 1] }
+    : prevOk ? { href: `${qBase(prevQ)}/end`, label: 'Previous quarter' } : null;
+  const next = flat[i + 1] ? { href: `${base}/${flat[i + 1].w}/${flat[i + 1].d}`, label: DAYS[flat[i + 1].d - 1] }
+    : nextOk ? { href: `${qBase(nextQ)}/1/1`, label: 'Next quarter' } : null;
+  const navLink = (x, label) => x ? `<a class="btn ghost small" href="${x.href}">${label}</a>` : '<span></span>';
   const dayName = dn === 1 ? 'Sabbath Afternoon' : DAYS[dn - 1] || '';
   const longDate = day.date ? fmt(day.date, { month: 'long', day: 'numeric' }) : '';
   const count = Object.keys(notes).length;
   view.innerHTML = `<div class="page narrow quarterly q-reader" style="--q:${esc(q.color)};${hlStyle}">
     <div class="row q-top"><a href="${base}/${wn}" class="muted small" style="text-decoration:none">← Lesson ${wn}${base === '#/quarterly' ? '' : ' · ' + esc(q.human_date.split(' · ').pop())}</a><span class="spacer"></span>
+      <button type="button" class="q-notes-toggle on" id="lessonPick">📑 Lessons ▾</button>
       <button type="button" class="q-notes-toggle${notesShown() ? ' on' : ''}" id="notesToggle" aria-pressed="${notesShown()}">📝 My notes${count ? ` (${count})` : ''}: <b>${notesShown() ? 'Shown' : 'Hidden'}</b></button></div>
     <article class="q-sheet">
       <div class="q-runhead"><span>${dayName}${day.date === localDay() ? ' · Today' : ''}</span><span>${esc(longDate)}</span></div>
@@ -382,7 +395,7 @@ async function renderDay(view, q, base, wn, dn) {
       <div class="q-text" id="qText">${tmp.innerHTML}</div>
     </article>
     <p class="muted small" style="margin:8px 2px 0">Swipe left or right for the next or previous day. Tap a sentence to highlight it or to write your own note under its paragraph.</p>
-    <div class="row q-nav">${navLink(prev, `‹ ${prev ? DAYS[prev.d - 1] : ''}`)}${navLink(next, `${next ? DAYS[next.d - 1] : ''} ›`)}</div>
+    <div class="row q-nav">${navLink(prev, `‹ ${prev?.label || ''}`)}${navLink(next, `${next?.label || ''} ›`)}</div>
     <p class="muted small">${CREDIT}</p>
     <div class="verse-bar q-bar" id="qBar" hidden><div class="vb-top"><b></b><span class="spacer"></span>
       <button class="btn small hl-open" type="button" data-hlopen>🖍 Highlight</button><button class="btn small hl-open" type="button" data-para title="Pick the whole paragraph">¶ All</button><button class="btn small hl-open" type="button" data-note-add>📝 Note</button>
@@ -390,9 +403,10 @@ async function renderDay(view, q, base, wn, dn) {
   </div>`;
   const text = $('#qText', view), bar = $('#qBar', view);
   keepReadingPlace(view, text, `${dayName}, Lesson ${wn}`);
+  $('#lessonPick', view).onclick = () => lessonPicker(q, base, wn, dn);
   // Swipe the page (or use the arrow keys on a computer) for the next or previous day.
   const sheet = $('.q-sheet', view);
-  dayNav = { prev: prev && `${base}/${prev.w}/${prev.d}`, next: next && `${base}/${next.w}/${next.d}` };
+  dayNav = { prev: prev?.href, next: next?.href };
   swipeNav(sheet, dayNav);
   const from = takeSlideIn();
   if (from) sheet.classList.add('slide-in-' + from);
@@ -482,4 +496,36 @@ async function renderPast(view) {
       : `<div class="empty">${navigator.onLine ? 'No past quarters yet.' : 'Connect to the internet to see past quarters.'}</div>`}
     <p class="muted small">${CREDIT}</p>
   </div>`;
+}
+
+// Lesson picker: pick a lesson of this quarter, then a day. Opens on the lesson being read.
+function lessonPicker(q, base, wn, dn) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'sheet q-picker';
+  const today = localDay();
+  const go = (w, d) => { dlg.close(); location.hash = `${base}/${w}/${d}`; };
+  const showLessons = () => {
+    dlg.innerHTML = `<div class="sheet-head"><h3>Choose a lesson</h3><button class="btn small ghost" type="button" data-close>Close</button></div>
+      <p class="muted small" style="margin:0 0 8px">${esc(q.title)} · ${esc(q.human_date.replace(/ · /g, ', '))}</p>
+      <div class="q-pick-list">${q.weeks.map((w) => `<button type="button" data-w="${w.n}" class="${w.n === wn ? 'on' : ''}">
+        <span class="q-num">${w.n}</span><span class="q-pick-t"><b>${esc(w.title)}</b><small>${esc(range(w.start, w.end))}${w.start <= today && today <= w.end ? ' · This week' : ''}</small></span><span>›</span></button>`).join('')}</div>
+      <a class="btn ghost small" href="#/quarterly/past" data-close style="display:block;text-align:center;text-decoration:none;margin-top:10px">🗂 Other quarters</a>`;
+    dlg.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => dlg.close()));
+    dlg.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => showDays(q.weeks.find((w) => w.n === Number(b.dataset.w)))));
+    dlg.querySelector('.on')?.scrollIntoView({ block: 'center' });
+  };
+  const showDays = (w) => {
+    dlg.innerHTML = `<div class="sheet-head"><button class="btn small ghost" type="button" data-back>‹ Lessons</button><h3>Lesson ${w.n}</h3><button class="btn small ghost" type="button" data-close>Close</button></div>
+      <p style="margin:0 0 8px"><b>${esc(w.title)}</b></p>
+      <div class="q-pick-list">${w.days.map((d) => `<button type="button" data-d="${d.n}" class="${w.n === wn && d.n === dn ? 'on' : ''}">
+        <span class="q-pick-day">${d.n === 1 ? 'Sabbath' : DAYS[d.n - 1]}<small>${d.date ? esc(fmt(d.date, { month: 'short', day: 'numeric' })) : ''}</small></span><span class="q-pick-t">${esc(d.title)}${d.date === today ? ' <span class="tag">Today</span>' : ''}</span><span>›</span></button>`).join('')}</div>`;
+    dlg.querySelector('[data-close]').onclick = () => dlg.close();
+    dlg.querySelector('[data-back]').onclick = showLessons;
+    dlg.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => go(w.n, Number(b.dataset.d))));
+  };
+  showLessons();
+  document.body.append(dlg); dlg.showModal();
+  dlg.querySelector('.on')?.scrollIntoView({ block: 'center' });
+  dlg.onclose = () => dlg.remove();
+  dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
 }

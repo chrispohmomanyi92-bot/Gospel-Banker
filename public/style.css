@@ -985,3 +985,12 @@ dialog.sheet.q-note-dlg { margin: 12px auto auto; border-radius: var(--radius); 
 
 .q-sheet.slide-in-right { animation: hymn-in-right .2s ease-out; }
 .q-sheet.slide-in-left { animation: hymn-in-left .2s ease-out; }
+
+.q-pick-list { display: flex; flex-direction: column; gap: 6px; }
+.q-pick-list button { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: inherit; cursor: pointer; }
+.q-pick-list button.on { border-color: var(--gold); background: var(--gold-soft); }
+.q-pick-t { flex: 1; min-width: 0; }
+.q-pick-t b { display: block; line-height: 1.25; }
+.q-pick-t small, .q-pick-day small { display: block; color: var(--muted); font-size: .78rem; }
+.q-pick-day { width: 84px; flex: none; font-weight: 700; font-size: .9rem; }
+.q-top .q-notes-toggle + .q-notes-toggle { margin-left: 6px; }
