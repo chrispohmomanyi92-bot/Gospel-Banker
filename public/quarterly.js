@@ -386,6 +386,7 @@ async function renderDay(view, q, base, wn, dn, currentId) {
   const count = Object.keys(notes).length;
   view.innerHTML = `<div class="page narrow quarterly q-reader" style="--q:${esc(q.color)};${hlStyle}">
     <div class="row q-top"><a href="${base}/${wn}" class="muted small" style="text-decoration:none">← Lesson ${wn}${base === '#/quarterly' ? '' : ' · ' + esc(q.human_date.split(' · ').pop())}</a><span class="spacer"></span>
+      <button type="button" class="q-notes-toggle on" id="lessonPick">📑 Lessons ▾</button>
       <button type="button" class="q-notes-toggle${notesShown() ? ' on' : ''}" id="notesToggle" aria-pressed="${notesShown()}">📝 My notes${count ? ` (${count})` : ''}: <b>${notesShown() ? 'Shown' : 'Hidden'}</b></button></div>
     <article class="q-sheet">
       <div class="q-runhead"><span>${dayName}${day.date === localDay() ? ' · Today' : ''}</span><span>${esc(longDate)}</span></div>
@@ -402,6 +403,7 @@ async function renderDay(view, q, base, wn, dn, currentId) {
   </div>`;
   const text = $('#qText', view), bar = $('#qBar', view);
   keepReadingPlace(view, text, `${dayName}, Lesson ${wn}`);
+  $('#lessonPick', view).onclick = () => lessonPicker(q, base, wn, dn);
   // Swipe the page (or use the arrow keys on a computer) for the next or previous day.
   const sheet = $('.q-sheet', view);
   dayNav = { prev: prev?.href, next: next?.href };
@@ -494,4 +496,36 @@ async function renderPast(view) {
       : `<div class="empty">${navigator.onLine ? 'No past quarters yet.' : 'Connect to the internet to see past quarters.'}</div>`}
     <p class="muted small">${CREDIT}</p>
   </div>`;
+}
+
+// Lesson picker: pick a lesson of this quarter, then a day. Opens on the lesson being read.
+function lessonPicker(q, base, wn, dn) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'sheet q-picker';
+  const today = localDay();
+  const go = (w, d) => { dlg.close(); location.hash = `${base}/${w}/${d}`; };
+  const showLessons = () => {
+    dlg.innerHTML = `<div class="sheet-head"><h3>Choose a lesson</h3><button class="btn small ghost" type="button" data-close>Close</button></div>
+      <p class="muted small" style="margin:0 0 8px">${esc(q.title)} · ${esc(q.human_date.replace(/ · /g, ', '))}</p>
+      <div class="q-pick-list">${q.weeks.map((w) => `<button type="button" data-w="${w.n}" class="${w.n === wn ? 'on' : ''}">
+        <span class="q-num">${w.n}</span><span class="q-pick-t"><b>${esc(w.title)}</b><small>${esc(range(w.start, w.end))}${w.start <= today && today <= w.end ? ' · This week' : ''}</small></span><span>›</span></button>`).join('')}</div>
+      <a class="btn ghost small" href="#/quarterly/past" data-close style="display:block;text-align:center;text-decoration:none;margin-top:10px">🗂 Other quarters</a>`;
+    dlg.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => dlg.close()));
+    dlg.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => showDays(q.weeks.find((w) => w.n === Number(b.dataset.w)))));
+    dlg.querySelector('.on')?.scrollIntoView({ block: 'center' });
+  };
+  const showDays = (w) => {
+    dlg.innerHTML = `<div class="sheet-head"><button class="btn small ghost" type="button" data-back>‹ Lessons</button><h3>Lesson ${w.n}</h3><button class="btn small ghost" type="button" data-close>Close</button></div>
+      <p style="margin:0 0 8px"><b>${esc(w.title)}</b></p>
+      <div class="q-pick-list">${w.days.map((d) => `<button type="button" data-d="${d.n}" class="${w.n === wn && d.n === dn ? 'on' : ''}">
+        <span class="q-pick-day">${d.n === 1 ? 'Sabbath' : DAYS[d.n - 1]}<small>${d.date ? esc(fmt(d.date, { month: 'short', day: 'numeric' })) : ''}</small></span><span class="q-pick-t">${esc(d.title)}${d.date === today ? ' <span class="tag">Today</span>' : ''}</span><span>›</span></button>`).join('')}</div>`;
+    dlg.querySelector('[data-close]').onclick = () => dlg.close();
+    dlg.querySelector('[data-back]').onclick = showLessons;
+    dlg.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => go(w.n, Number(b.dataset.d))));
+  };
+  showLessons();
+  document.body.append(dlg); dlg.showModal();
+  dlg.querySelector('.on')?.scrollIntoView({ block: 'center' });
+  dlg.onclose = () => dlg.remove();
+  dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
 }
