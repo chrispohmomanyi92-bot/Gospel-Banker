@@ -3,7 +3,7 @@
 // Adventech's public lesson repository on GitHub (the content of the Sabbath School app).
 // The study guide is © General Conference of SDA; the owner of this app has permission
 // to show it in full.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 const SRC = process.env.QUARTERLY_SOURCE || 'https://raw.githubusercontent.com/Adventech/sabbath-school-lessons/master/src/en';
@@ -87,7 +87,9 @@ export async function quarter(id) {
   if (entry) memo.set(id, entry);
   if (entry && Date.now() - entry.at < FRESH_MS) return entry.data;
   if (!loading.has(id)) {
-    loading.set(id, fetchQuarter(id).then((data) => {
+    loading.set(id, fetchQuarter(id).then((found) => {
+      // The lesson source drops older quarters after a while: keep the copy saved here.
+      const data = found || entry?.data || null;
       const fresh = { at: Date.now(), data };
       memo.set(id, fresh); writeDisk(id, fresh); return data;
     }).finally(() => loading.delete(id)));
@@ -150,7 +152,48 @@ async function coverFile(id) {
   return file;
 }
 
+// Every quarter this server knows: from the first one the app showed (2026-01) up to the
+// next one, plus any saved on disk. Newest first.
+const FIRST = '2026-01';
+function knownIds(day = today()) {
+  const ids = new Set();
+  const [, next] = quarterIds(new Date(`${day}T12:00:00Z`));
+  for (let id = FIRST; id <= next; id = nextId(id)) ids.add(id);
+  try { for (const f of readdirSync(CACHE_DIR)) { const m = f.match(/^(\d{4}-0[1-4])\.json$/); if (m) ids.add(m[1]); } } catch {}
+  return [...ids].sort().reverse();
+}
+const nextId = (id) => { const [y, q] = id.split('-').map(Number); return q === 4 ? `${y + 1}-01` : `${y}-${two(q + 1)}`; };
+
+export async function quarterList(day = today()) {
+  const out = [];
+  for (const id of knownIds(day)) {
+    const q = await quarter(id).catch(() => null);
+    if (q && q.start <= day) out.push({ id: q.id, title: q.title, human_date: q.human_date, start: q.start, end: q.end, color: q.color, lessons: q.weeks.length });
+  }
+  return out;
+}
+
+// Save every lesson of every known quarter on disk, so past quarters stay readable here
+// after the lesson source removes them. Runs once a day, a little at a time.
+async function archiveAll() {
+  for (const id of knownIds()) {
+    const q = await quarter(id).catch(() => null);
+    if (!q) continue;
+    for (const w of q.weeks) for (const d of w.days) await lessonDay(id, w.n, d.n).catch(() => null);
+    await coverFile(id).catch(() => null);
+  }
+}
+
 export function registerQuarterlyRoutes(app) {
+  if (process.env.NODE_ENV !== 'test') {
+    setTimeout(() => archiveAll().catch(() => {}), 60 * 1000).unref?.();
+    setInterval(() => archiveAll().catch(() => {}), 24 * 3600 * 1000).unref?.();
+  }
+  app.get('/api/quarterly/list', async (req, res) => {
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(req.query.today || '') ? req.query.today : today();
+    try { res.set('Cache-Control', 'no-cache').json(await quarterList(day)); }
+    catch { res.status(502).json({ error: 'The list of quarters could not be loaded.' }); }
+  });
   app.get('/api/quarterly/:id/cover.png', async (req, res) => {
     if (!/^\d{4}-0[1-4]$/.test(req.params.id)) return res.status(400).end();
     try {

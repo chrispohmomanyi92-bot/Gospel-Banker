@@ -82,22 +82,40 @@ async function refLinks(text) {
   return parts.join('');
 }
 
+// A quarter by id (past quarters): online, or from this phone's saved copy.
+async function loadById(id) {
+  try { return await api(`/quarterly?id=${id}`); } catch (err) {
+    const all = await cachedAll(id);
+    if (all) return all;
+    throw err;
+  }
+}
+const ID_RE = /^\d{4}-0[1-4]$/;
+
+// Routes: #/quarterly[/<week>[/<day>]] for the current quarter,
+// #/quarterly/<YYYY-0Q>[/<week>[/<day>]] for a past one, #/quarterly/past for the list.
 export async function renderQuarterly(view, args) {
-  if (args[1]) return renderDay(view, Number(args[0]), Number(args[1]));
+  if (args[0] === 'past') return renderPast(view);
+  const qid = ID_RE.test(args[0] || '') ? args[0] : null;
+  if (qid) args = args.slice(1);
   view.innerHTML = '<div class="page narrow"><div class="empty">Loading the Sabbath School lesson…</div></div>';
-  const q = await loadQuarterly();
+  const current = await loadQuarterly();
+  const q = qid && qid !== current.id ? await loadById(qid) : current;
+  const base = q === current ? '#/quarterly' : `#/quarterly/${q.id}`;
+  if (args[1]) return renderDay(view, q, base, Number(args[0]), Number(args[1]));
   const today = localDay();
-  const now = weekFor(q, today);
+  const now = q === current ? weekFor(q, today) : q.weeks[0];
   const w = q.weeks.find((x) => x.n === Number(args[0])) || now;
   const isNow = w === now;
   const [reading, memory] = await Promise.all([refLinks(w.reading), refLinks(w.memory_ref)]);
   const dayRow = (d) => {
     const on = d.date === today;
-    return `<li class="${on ? 'today' : ''}"><a href="#/quarterly/${w.n}/${d.n}"><span class="q-day">${DAYS[d.n - 1] || ''}<small>${d.date ? esc(fmt(d.date, { month: 'short', day: 'numeric' })) : ''}</small></span>
+    return `<li class="${on ? 'today' : ''}"><a href="${base}/${w.n}/${d.n}"><span class="q-day">${DAYS[d.n - 1] || ''}<small>${d.date ? esc(fmt(d.date, { month: 'short', day: 'numeric' })) : ''}</small></span>
       <span class="q-dt">${esc(d.title)}${on ? ' <span class="tag">Today</span>' : ''}</span><span class="q-go">›</span></a></li>`;
   };
   view.innerHTML = `<div class="page narrow quarterly" style="--q:${esc(q.color)}">
-    <a href="#/feed" class="muted small" style="text-decoration:none">← Home</a>
+    <div class="row q-top">${q === current ? '<a href="#/feed" class="muted small" style="text-decoration:none">← Home</a>' : '<a href="#/quarterly/past" class="muted small" style="text-decoration:none">← Past quarters</a>'}<span class="spacer"></span>
+      ${q === current ? '<a class="q-notes-toggle" href="#/quarterly/past" style="text-decoration:none">🗂 Past quarters</a>' : '<a class="q-notes-toggle on" href="#/quarterly" style="text-decoration:none">This quarter ›</a>'}</div>
     <header class="q-cover" style="--q:${esc(q.color)}">
       <img src="/api/quarterly/${esc(q.id)}/cover.png" alt="Cover of ${esc(q.title)}" loading="lazy" onerror="this.remove()">
       <div class="q-cover-text">
@@ -107,24 +125,25 @@ export async function renderQuarterly(view, args) {
       </div>
     </header>
     <section class="card q-week">
-      <div class="eyebrow">${isNow ? 'This week' : 'Lesson'} · Lesson ${w.n} · ${esc(range(w.start, w.end))}</div>
+      <div class="eyebrow">${isNow && q === current ? 'This week · ' : ''}Lesson ${w.n} · ${esc(range(w.start, w.end))}</div>
       <h3>${esc(w.title)}</h3>
       ${memory ? `<div class="q-line"><b>Memory text</b><div class="q-refs">${memory}</div></div>` : ''}
       ${reading ? `<div class="q-line"><b>Read for this week's study</b><div class="q-refs">${reading}</div></div>` : ''}
       <ol class="q-days">${w.days.map(dayRow).join('')}</ol>
       <div class="q-actions">
-        <a class="btn" href="#/quarterly/${w.n}/${(w.days.find((d) => d.date === today) || w.days[0] || { n: 1 }).n}">${w.days.some((d) => d.date === today) ? "Read today's lesson ›" : 'Start reading ›'}</a>
+        <a class="btn" href="${base}/${w.n}/${(w.days.find((d) => d.date === today) || w.days[0] || { n: 1 }).n}">${w.days.some((d) => d.date === today) ? "Read today's lesson ›" : 'Start reading ›'}</a>
       </div>
       <p class="muted small" style="margin:8px 0 0">Tap a day to read it, or a Bible text to open it in the King James Version.</p>
     </section>
-    <p class="offline-status small" data-ss-status>${statusLine(q.id)}</p>
-    <h3 class="bible-h">All lessons this quarter</h3>
-    <div class="q-list">${q.weeks.map((x) => `<a class="card row ${x === now ? 'now' : ''} ${x === w ? 'open' : ''}" href="#/quarterly/${x.n}">
-      <span class="q-num">${x.n}</span><div style="flex:1;min-width:0"><b>${esc(x.title)}</b><div class="muted small">${esc(range(x.start, x.end))}${x === now ? ' · This week' : ''}</div></div><span>›</span></a>`).join('')}</div>
+    ${q === current ? `<p class="offline-status small" data-ss-status>${statusLine(q.id)}</p>` : ''}
+    <h3 class="bible-h">All lessons ${q === current ? 'this quarter' : 'in this quarter'}</h3>
+    <div class="q-list">${q.weeks.map((x) => `<a class="card row ${x === now && q === current ? 'now' : ''} ${x === w ? 'open' : ''}" href="${base}/${x.n}">
+      <span class="q-num">${x.n}</span><div style="flex:1;min-width:0"><b>${esc(x.title)}</b><div class="muted small">${esc(range(x.start, x.end))}${x === now && q === current ? ' · This week' : ''}</div></div><span>›</span></a>`).join('')}</div>
+    <a class="btn ghost" href="#/quarterly/past" style="display:block;text-align:center;text-decoration:none;margin:4px 0 12px">🗂 Past quarters</a>
     <p class="muted small">${CREDIT}</p>
   </div>`;
   if (args[0]) $('.q-week', view)?.scrollIntoView({ block: 'start' });
-  saveQuarterOffline(q).catch(() => {});
+  if (q === current) saveQuarterOffline(q).catch(() => {});
 }
 
 // ---------- offline copy of the whole quarter ----------
@@ -258,11 +277,35 @@ async function linkRefs(html) {
   })).join('');
 }
 
-async function renderDay(view, wn, dn) {
-  view.innerHTML = '<div class="page narrow"><div class="empty">Loading the lesson…</div></div>';
-  const q = await loadQuarterly();
+// Wrap each sentence of a paragraph in spans with data-s="<paragraph>.<sentence>", so a
+// sentence can be picked and highlighted. A sentence can run across links and italics, so
+// each piece of text gets its own span with the same id.
+const SENT_END = /[.!?]["”’')\]]*\s+(?=["“‘(\[]?[A-Z])/g;
+function splitSentences(el, p) {
+  let n = 0;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach((node, k) => {
+    const t = node.nodeValue;
+    if (!t.trim()) return;
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    const cut = (end, bump) => {
+      if (end > last) { const sp = document.createElement('span'); sp.dataset.s = `${p}.${n}`; sp.textContent = t.slice(last, end); frag.append(sp); }
+      last = end; if (bump) n++;
+    };
+    for (const m of t.matchAll(SENT_END)) cut(m.index + m[0].length, true);
+    // Text ending a sentence right before the next piece (e.g. before a link) starts a new one.
+    const ends = /[.!?]["”’')\]]*\s+$/.test(t) && k < nodes.length - 1 && /^\s*["“‘(\[]?[A-Z]/.test(nodes[k + 1].nodeValue);
+    cut(t.length, ends);
+    node.replaceWith(frag);
+  });
+}
+
+async function renderDay(view, q, base, wn, dn) {
   const w = q.weeks.find((x) => x.n === wn);
-  if (!w) { location.hash = '#/quarterly'; return; }
+  if (!w) { location.hash = base; return; }
   const day = await lessonDay(q.id, wn, dn);
   const key = pageKey(q.id, wn, dn);
   const hl = getMarks(HL, key), notes = getMarks(NOTES, key);
@@ -271,18 +314,20 @@ async function renderDay(view, wn, dn) {
   tmp.innerHTML = await linkRefs(lessonHtml(day.md));
   [...tmp.children].filter((el) => el.tagName !== 'HR').forEach((el, i) => {
     el.dataset.p = i;
-    if (hl[i]) el.dataset.hl = hl[i];
+    splitSentences(el, i);
+    if (hl[i]) el.dataset.hl = hl[i]; // older whole-paragraph highlight
+    el.querySelectorAll('[data-s]').forEach((sp) => { if (hl[sp.dataset.s]) sp.dataset.hl = hl[sp.dataset.s]; });
     if (notes[i]) el.insertAdjacentHTML('afterend', noteBox(i, notes[i]));
   });
   const flat = q.weeks.flatMap((x) => x.days.map((d) => ({ w: x.n, d: d.n, title: d.title })));
   const i = flat.findIndex((x) => x.w === wn && x.d === dn);
   const prev = flat[i - 1], next = flat[i + 1];
-  const navLink = (x, label) => x ? `<a class="btn ghost small" href="#/quarterly/${x.w}/${x.d}">${label}</a>` : '<span></span>';
+  const navLink = (x, label) => x ? `<a class="btn ghost small" href="${base}/${x.w}/${x.d}">${label}</a>` : '<span></span>';
   const dayName = dn === 1 ? 'Sabbath Afternoon' : DAYS[dn - 1] || '';
   const longDate = day.date ? fmt(day.date, { month: 'long', day: 'numeric' }) : '';
   const count = Object.keys(notes).length;
   view.innerHTML = `<div class="page narrow quarterly q-reader" style="--q:${esc(q.color)};${hlStyle}">
-    <div class="row q-top"><a href="#/quarterly/${wn}" class="muted small" style="text-decoration:none">← Lesson ${wn}</a><span class="spacer"></span>
+    <div class="row q-top"><a href="${base}/${wn}" class="muted small" style="text-decoration:none">← Lesson ${wn}${base === '#/quarterly' ? '' : ' · ' + esc(q.human_date.split(' · ').pop())}</a><span class="spacer"></span>
       <button type="button" class="q-notes-toggle${notesShown() ? ' on' : ''}" id="notesToggle" aria-pressed="${notesShown()}">📝 My notes${count ? ` (${count})` : ''}: <b>${notesShown() ? 'Shown' : 'Hidden'}</b></button></div>
     <article class="q-sheet">
       <div class="q-runhead"><span>${dayName}${day.date === localDay() ? ' · Today' : ''}</span><span>${esc(longDate)}</span></div>
@@ -290,40 +335,54 @@ async function renderDay(view, wn, dn) {
       <h2 class="q-title">${esc(day.title)}</h2>
       <div class="q-text" id="qText">${tmp.innerHTML}</div>
     </article>
-    <p class="muted small" style="margin:8px 2px 0">Tap a paragraph to highlight it or add your own note.</p>
+    <p class="muted small" style="margin:8px 2px 0">Tap sentences to highlight them (¶ All picks the whole paragraph), or add your own note.</p>
     <div class="row q-nav">${navLink(prev, `‹ ${prev ? DAYS[prev.d - 1] : ''}`)}${navLink(next, `${next ? DAYS[next.d - 1] : ''} ›`)}</div>
     <p class="muted small">${CREDIT}</p>
     <div class="verse-bar q-bar" id="qBar" hidden><div class="vb-top"><b></b><span class="spacer"></span>
-      <button class="btn small hl-open" type="button" data-hlopen>🖍 Highlight</button><button class="btn small hl-open" type="button" data-note-add>📝 Note</button>
+      <button class="btn small hl-open" type="button" data-hlopen>🖍 Highlight</button><button class="btn small hl-open" type="button" data-para title="Pick the whole paragraph">¶ All</button><button class="btn small hl-open" type="button" data-note-add>📝 Note</button>
       <button type="button" class="vb-x" data-clear aria-label="Clear selection">✕</button></div></div>
   </div>`;
   const text = $('#qText', view), bar = $('#qBar', view);
   const asks = text.querySelectorAll('.q-question');
   if (asks.length > 1 && dn > 1 && dn < 7) asks[asks.length - 1].classList.add('q-apply');
+  // Picked sentences, as "paragraph.sentence" ids.
   const picked = new Set();
+  const paraOf = (id) => id.split('.')[0];
   const refresh = () => {
-    text.querySelectorAll('[data-p]').forEach((el) => el.classList.toggle('picked', picked.has(el.dataset.p)));
+    text.querySelectorAll('[data-s]').forEach((sp) => sp.classList.toggle('picked', picked.has(sp.dataset.s)));
+    const paras = new Set([...picked].map(paraOf));
     bar.hidden = !picked.size;
-    $('b', bar).textContent = picked.size === 1 ? '1 paragraph' : `${picked.size} paragraphs`;
-    $('[data-note-add]', bar).hidden = picked.size !== 1;
+    $('b', bar).textContent = `✓ ${picked.size}`;
+    $('[data-note-add]', bar).hidden = paras.size !== 1;
   };
   text.onclick = (e) => {
     if (e.target.closest('a')) return;
     const note = e.target.closest('.q-note');
     if (note) return editNote(note.dataset.note);
-    const el = e.target.closest('[data-p]');
-    if (!el) return;
-    picked.has(el.dataset.p) ? picked.delete(el.dataset.p) : picked.add(el.dataset.p);
+    const sp = e.target.closest('[data-s]');
+    if (!sp) return;
+    const id = sp.dataset.s;
+    picked.has(id) ? picked.delete(id) : picked.add(id);
     refresh();
   };
   $('[data-clear]', bar).onclick = () => { picked.clear(); refresh(); };
+  // Pick every sentence of the paragraphs already touched.
+  $('[data-para]', bar).onclick = () => {
+    for (const p of new Set([...picked].map(paraOf))) text.querySelectorAll(`[data-p="${p}"] [data-s]`).forEach((sp) => picked.add(sp.dataset.s));
+    refresh();
+  };
   $('[data-hlopen]', bar).onclick = () => {
-    const now = picked.size === 1 ? hl[[...picked][0]] || '' : '';
+    const now = picked.size === 1 ? hl[[...picked][0]] || hl[paraOf([...picked][0])] || '' : '';
     highlightSheet(`${dayName}, Lesson ${wn}`, now, (colour) => {
-      for (const p of picked) {
-        if (colour) hl[p] = colour; else delete hl[p];
-        const el = text.querySelector(`[data-p="${p}"]`);
-        if (colour) el.dataset.hl = colour; else delete el.dataset.hl;
+      for (const id of picked) {
+        const p = paraOf(id);
+        // A whole-paragraph mark from before becomes marks on each of its sentences.
+        if (hl[p]) {
+          text.querySelectorAll(`[data-p="${p}"] [data-s]`).forEach((sp) => { hl[sp.dataset.s] = hl[sp.dataset.s] || hl[p]; sp.dataset.hl = hl[sp.dataset.s]; });
+          delete hl[p]; delete text.querySelector(`[data-p="${p}"]`).dataset.hl;
+        }
+        if (colour) hl[id] = colour; else delete hl[id];
+        text.querySelectorAll(`[data-s="${id}"]`).forEach((sp) => { if (colour) sp.dataset.hl = colour; else delete sp.dataset.hl; });
       }
       setMarks(HL, key, hl);
       picked.clear(); refresh();
@@ -334,13 +393,32 @@ async function renderDay(view, wn, dn) {
     setMarks(NOTES, key, notes);
     if (val && !notesShown()) localStorage.setItem(NOTES_ON, '1');
     if (val) toast('Note saved.');
-    renderDay(view, wn, dn);
+    renderDay(view, q, base, wn, dn);
   });
-  $('[data-note-add]', bar).onclick = () => { const p = [...picked][0]; picked.clear(); refresh(); editNote(p); };
+  $('[data-note-add]', bar).onclick = () => { const p = paraOf([...picked][0]); picked.clear(); refresh(); editNote(p); };
   $('#notesToggle', view).onclick = () => {
     localStorage.setItem(NOTES_ON, notesShown() ? '0' : '1');
     const on = notesShown(), t = $('#notesToggle', view);
     text.querySelectorAll('.q-note').forEach((n) => { n.hidden = !on; });
     t.classList.toggle('on', on); t.setAttribute('aria-pressed', on); $('b', t).textContent = on ? 'Shown' : 'Hidden';
   };
+}
+
+// ---------- past quarters ----------
+async function renderPast(view) {
+  view.innerHTML = '<div class="page narrow"><div class="empty">Loading past quarters…</div></div>';
+  const current = await loadQuarterly().catch(() => null);
+  let list = [];
+  try { list = await api(`/quarterly/list?today=${localDay()}`); } catch {}
+  const past = list.filter((x) => x.id !== current?.id);
+  view.innerHTML = `<div class="page narrow quarterly">
+    <a href="#/quarterly" class="muted small" style="text-decoration:none">← This quarter</a>
+    <h2 style="margin:6px 0 2px">🗂 Past quarters</h2>
+    <p class="muted" style="margin-top:0">Open any earlier Sabbath School quarter and read its lessons.</p>
+    ${past.length ? `<div class="q-past">${past.map((x) => `<a class="q-past-item" href="#/quarterly/${esc(x.id)}" style="--q:${esc(x.color)}">
+      <img src="/api/quarterly/${esc(x.id)}/cover.png" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
+      <div><div class="q-past-date">${esc(x.human_date.replace(/ · /g, ' | '))}</div><b>${esc(x.title)}</b><div class="muted small">${x.lessons} lessons</div></div><span>›</span></a>`).join('')}</div>`
+      : `<div class="empty">${navigator.onLine ? 'No past quarters yet.' : 'Connect to the internet to see past quarters.'}</div>`}
+    <p class="muted small">${CREDIT}</p>
+  </div>`;
 }
