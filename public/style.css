@@ -970,3 +970,10 @@ dialog.hymn-find { min-height: 60dvh; }
 .word-tile .wc-ico { background: rgba(255,255,255,.18); box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); }
 .word-tile .wt-go { background: #fff; color: var(--t2); }
 .word-tile:hover, .word-tile:focus-visible { border-color: transparent; filter: brightness(1.06); }
+
+.q-past { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.q-past-item { display: flex; align-items: center; gap: 14px; padding: 10px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); border-left: 6px solid var(--q); box-shadow: var(--shadow); color: var(--ink); text-decoration: none; }
+.q-past-item img { width: 58px; height: 87px; object-fit: cover; border-radius: 4px; flex: none; background: var(--q); }
+.q-past-item > div { flex: 1; min-width: 0; }
+.q-past-item b { display: block; font-size: 1.05rem; line-height: 1.25; margin: 2px 0; }
+.q-past-date { font-size: .75rem; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--gold); }
