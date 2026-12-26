@@ -303,6 +303,43 @@ function splitSentences(el, p) {
   });
 }
 
+// ---------- reading place ----------
+// Remembers which paragraph was on screen (and how far down) for each lesson day, so
+// coming back from a Bible text, or the next time it opens, lands on the same paragraph.
+const POS = 'gb_ss_pos', RETURN = 'gb_ss_return';
+const scrollerOf = (view) => (view.scrollHeight > view.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(view).overflowY) ? view : document.scrollingElement);
+function keepReadingPlace(view, text, label) {
+  const hash = location.hash.split('?')[0];
+  const scroller = scrollerOf(view);
+  const top0 = () => (scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top);
+  const save = () => {
+    if (!text.isConnected || location.hash.split('?')[0] !== hash) return;
+    const els = [...text.querySelectorAll('[data-p]')];
+    const el = els.find((e) => e.getBoundingClientRect().bottom > top0() + 70) || els[0];
+    if (!el) return;
+    const all = readJson(POS) || {};
+    all[hash] = { p: el.dataset.p, off: el.getBoundingClientRect().top - top0(), at: Date.now() };
+    // Keep the 60 most recent days only.
+    const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
+    for (const k of keys.slice(60)) delete all[k];
+    writeJson(POS, all);
+  };
+  // Go back to the saved paragraph.
+  const pos = (readJson(POS) || {})[hash];
+  const el = pos && text.querySelector(`[data-p="${pos.p}"]`);
+  if (el) requestAnimationFrame(() => { scroller.scrollTop += el.getBoundingClientRect().top - top0() - pos.off; });
+  sessionStorage.removeItem(RETURN);
+  let t = 0;
+  const onScroll = () => { if (!text.isConnected) return (scroller === document.scrollingElement ? window : scroller).removeEventListener('scroll', onScroll); clearTimeout(t); t = setTimeout(save, 250); };
+  (scroller === document.scrollingElement ? window : scroller).addEventListener('scroll', onScroll, { passive: true });
+  // Opening a Bible text: save the place now and let the Bible page offer a way back.
+  text.addEventListener('click', (e) => {
+    if (!e.target.closest('a.q-inref')) return;
+    save();
+    try { sessionStorage.setItem(RETURN, JSON.stringify({ hash, label })); } catch {}
+  }, true);
+}
+
 async function renderDay(view, q, base, wn, dn) {
   const w = q.weeks.find((x) => x.n === wn);
   if (!w) { location.hash = base; return; }
@@ -343,6 +380,7 @@ async function renderDay(view, q, base, wn, dn) {
       <button type="button" class="vb-x" data-clear aria-label="Clear selection">✕</button></div></div>
   </div>`;
   const text = $('#qText', view), bar = $('#qBar', view);
+  keepReadingPlace(view, text, `${dayName}, Lesson ${wn}`);
   const asks = text.querySelectorAll('.q-question');
   if (asks.length > 1 && dn > 1 && dn < 7) asks[asks.length - 1].classList.add('q-apply');
   // Picked sentences, as "paragraph.sentence" ids.

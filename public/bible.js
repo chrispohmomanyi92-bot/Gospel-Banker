@@ -211,6 +211,13 @@ async function chapterNotes(book, chapter) {
   return (await offlineNotes(book, chapter)) || [];
 }
 
+// When a Bible text was opened from a Sabbath School lesson: a button back to the same place.
+function backToLesson() {
+  let r = null;
+  try { r = JSON.parse(sessionStorage.getItem('gb_ss_return') || 'null'); } catch {}
+  return r?.hash ? `<a class="btn small gold back-lesson" href="${esc(r.hash)}" style="text-decoration:none">← Back to lesson</a>` : '';
+}
+
 async function renderChapter(view, list, book, chapter) {
   const verse = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('v')) || null;
   view.innerHTML = '<div class="page narrow"><div class="empty">Opening…</div></div>';
@@ -253,7 +260,7 @@ async function renderChapter(view, list, book, chapter) {
       <div class="muted small egw-src">${[n.starter ? starterSource(n) : n.source ? esc(n.source) : '', n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">${n.mine ? 'Link' : 'Read the full comment'} ↗</a>` : '',
         n.mine || (isStaff() && !n.starter) ? `<button type="button" class="linkbtn" data-edit="${n.id}">Edit</button>` : ''].filter(Boolean).join(' · ')}</div></article>`;
   view.innerHTML = `<div class="page bible-reader${on ? ' split' : ' narrow'}" style="${hlStyle}">
-    <div class="row bible-top"><a href="#/bible" class="muted small" style="text-decoration:none">← Books</a><span class="spacer"></span>
+    <div class="row bible-top"><a href="#/bible" class="muted small" style="text-decoration:none">← Books</a><span class="spacer"></span>${backToLesson()}
       <button type="button" class="egw-toggle${on ? ' on' : ''}" id="egwToggle" aria-pressed="${on}">📜 EGW commentary: <b>${on ? 'On' : 'Off'}</b></button>
       <button type="button" class="aa-btn" id="readStyle" aria-label="Reading style: font, size and colours">Aa</button></div>
     <div class="bible-where" role="navigation" aria-label="Book and chapter">
