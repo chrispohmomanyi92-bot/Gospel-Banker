@@ -982,3 +982,6 @@ dialog.hymn-find { min-height: 60dvh; }
 dialog.sheet.q-note-dlg { margin: 12px auto auto; border-radius: var(--radius); }
 .q-note-dlg .sheet-head { gap: 8px; }
 .q-note-dlg .sheet-head h3 { flex: 1; text-align: center; margin: 0; font-size: 1.05rem; }
+
+.q-sheet.slide-in-right { animation: hymn-in-right .2s ease-out; }
+.q-sheet.slide-in-left { animation: hymn-in-left .2s ease-out; }
