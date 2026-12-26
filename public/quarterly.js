@@ -214,11 +214,11 @@ const noteBox = (p, text) => `<aside class="q-note" data-note="${p}"${notesShown
 function noteDialog(text, onSave) {
   const dlg = document.createElement('dialog');
   dlg.className = 'sheet q-note-dlg';
-  dlg.innerHTML = `<form method="dialog"><div class="sheet-head"><h3>${text ? 'Edit my note' : 'Add a note'}</h3></div>
+  // Save sits at the top, so the phone keyboard can never hide it.
+  dlg.innerHTML = `<form method="dialog"><div class="sheet-head"><button type="button" class="btn ghost small" data-cancel>Cancel</button><h3>${text ? 'Edit my note' : 'Add a note'}</h3><button class="btn small" data-save>Save</button></div>
     <p class="muted small" style="margin:0 0 8px">Only you can see your notes. They are saved on this phone.</p>
     <textarea name="t" rows="6" maxlength="4000" placeholder="Write your thoughts on this paragraph…">${esc(text || '')}</textarea>
-    <div class="row" style="gap:8px;margin-top:10px">${text ? '<button type="button" class="btn ghost small" data-del>🗑 Delete</button>' : ''}<span class="spacer"></span>
-      <button type="button" class="btn ghost small" data-cancel>Cancel</button><button class="btn small" data-save>Save</button></div></form>`;
+    ${text ? '<div class="row" style="margin-top:10px"><button type="button" class="btn ghost small" data-del>🗑 Delete note</button></div>' : ''}</form>`;
   const ta = dlg.querySelector('textarea');
   dlg.querySelector('[data-cancel]').onclick = () => dlg.close();
   dlg.querySelector('[data-del]')?.addEventListener('click', () => { dlg.close(); onSave(''); });
@@ -335,7 +335,7 @@ async function renderDay(view, q, base, wn, dn) {
       <h2 class="q-title">${esc(day.title)}</h2>
       <div class="q-text" id="qText">${tmp.innerHTML}</div>
     </article>
-    <p class="muted small" style="margin:8px 2px 0">Tap sentences to highlight them (¶ All picks the whole paragraph), or add your own note.</p>
+    <p class="muted small" style="margin:8px 2px 0">Tap a sentence to highlight it or to write your own note under its paragraph.</p>
     <div class="row q-nav">${navLink(prev, `‹ ${prev ? DAYS[prev.d - 1] : ''}`)}${navLink(next, `${next ? DAYS[next.d - 1] : ''} ›`)}</div>
     <p class="muted small">${CREDIT}</p>
     <div class="verse-bar q-bar" id="qBar" hidden><div class="vb-top"><b></b><span class="spacer"></span>
@@ -353,10 +353,18 @@ async function renderDay(view, q, base, wn, dn) {
     const paras = new Set([...picked].map(paraOf));
     bar.hidden = !picked.size;
     $('b', bar).textContent = `✓ ${picked.size}`;
-    $('[data-note-add]', bar).hidden = paras.size !== 1;
+    // A "write a note here" button right under the paragraph that was tapped.
+    text.querySelectorAll('.q-gap').forEach((g) => g.remove());
+    const lastP = [...paras].pop();
+    if (lastP != null) {
+      const at = text.querySelector(`.q-note[data-note="${lastP}"]`) || text.querySelector(`[data-p="${lastP}"]`);
+      at.insertAdjacentHTML('afterend', `<button type="button" class="q-gap" data-gap="${lastP}">📝 ${notes[lastP] ? 'Edit my note here' : 'Write a note here'}</button>`);
+    }
   };
   text.onclick = (e) => {
     if (e.target.closest('a')) return;
+    const gap = e.target.closest('.q-gap');
+    if (gap) { picked.clear(); refresh(); return editNote(gap.dataset.gap); }
     const note = e.target.closest('.q-note');
     if (note) return editNote(note.dataset.note);
     const sp = e.target.closest('[data-s]');
@@ -395,7 +403,7 @@ async function renderDay(view, q, base, wn, dn) {
     if (val) toast('Note saved.');
     renderDay(view, q, base, wn, dn);
   });
-  $('[data-note-add]', bar).onclick = () => { const p = paraOf([...picked][0]); picked.clear(); refresh(); editNote(p); };
+  $('[data-note-add]', bar).onclick = () => { const p = paraOf([...picked].pop()); picked.clear(); refresh(); editNote(p); };
   $('#notesToggle', view).onclick = () => {
     localStorage.setItem(NOTES_ON, notesShown() ? '0' : '1');
     const on = notesShown(), t = $('#notesToggle', view);
