@@ -320,6 +320,8 @@ function hymnSearchSheet(lang, info, current) {
 
 // ---------- Moving between hymns: swipe, arrow keys and the number pad ----------
 let slideIn = null; // which side the next hymn slides in from, after a swipe
+// Which side the page after a swipe should slide in from (read once by the new page).
+export const takeSlideIn = () => { const s = slideIn; slideIn = null; return s; };
 let keyNav = null; // previous/next hymn links for the arrow keys on a computer
 document.addEventListener('keydown', (e) => {
   if (!keyNav || !/^#\/hymnal\/\w+\/\d+/.test(location.hash)) return;
@@ -339,7 +341,7 @@ function scrollsX(node, stop) {
 // While the page is zoomed in with two fingers, a sideways drag moves around the zoomed page instead.
 const zoomed = () => (window.visualViewport?.scale || 1) > 1.02;
 // Drag the hymn sideways: past a quarter of the screen (or a quick flick) it moves to the next or previous hymn.
-function swipeNav(el, { prev, next }) {
+export function swipeNav(el, { prev, next }) {
   let x0 = null, y0 = 0, dx = 0, dir = null, t0 = 0;
   const reset = () => { el.style.transition = 'transform .2s ease, opacity .2s ease'; el.style.transform = ''; el.style.opacity = ''; };
   el.addEventListener('touchstart', (e) => {

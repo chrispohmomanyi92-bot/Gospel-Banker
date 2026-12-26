@@ -3,6 +3,7 @@
 // The Adult Sabbath School Bible Study Guide is © General Conference of SDA.
 import { api, esc, toast } from './app.js';
 import { parseRef, highlightSheet, hlStyle } from './bible.js';
+import { swipeNav, takeSlideIn } from './hymnal.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const SAVED = 'gb_quarterly';
@@ -303,6 +304,14 @@ function splitSentences(el, p) {
   });
 }
 
+let dayNav = null;
+document.addEventListener('keydown', (e) => {
+  if (!dayNav || !/^#\/quarterly\/(\d{4}-0\d\/)?\d+\/\d+/.test(location.hash)) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]') || e.altKey || e.ctrlKey || e.metaKey) return;
+  const to = e.key === 'ArrowLeft' ? dayNav.prev : e.key === 'ArrowRight' ? dayNav.next : null;
+  if (to) { e.preventDefault(); location.hash = to; }
+});
+
 // ---------- reading place ----------
 // Remembers which paragraph was on screen (and how far down) for each lesson day, so
 // coming back from a Bible text, or the next time it opens, lands on the same paragraph.
@@ -372,7 +381,7 @@ async function renderDay(view, q, base, wn, dn) {
       <h2 class="q-title">${esc(day.title)}</h2>
       <div class="q-text" id="qText">${tmp.innerHTML}</div>
     </article>
-    <p class="muted small" style="margin:8px 2px 0">Tap a sentence to highlight it or to write your own note under its paragraph.</p>
+    <p class="muted small" style="margin:8px 2px 0">Swipe left or right for the next or previous day. Tap a sentence to highlight it or to write your own note under its paragraph.</p>
     <div class="row q-nav">${navLink(prev, `‹ ${prev ? DAYS[prev.d - 1] : ''}`)}${navLink(next, `${next ? DAYS[next.d - 1] : ''} ›`)}</div>
     <p class="muted small">${CREDIT}</p>
     <div class="verse-bar q-bar" id="qBar" hidden><div class="vb-top"><b></b><span class="spacer"></span>
@@ -381,6 +390,12 @@ async function renderDay(view, q, base, wn, dn) {
   </div>`;
   const text = $('#qText', view), bar = $('#qBar', view);
   keepReadingPlace(view, text, `${dayName}, Lesson ${wn}`);
+  // Swipe the page (or use the arrow keys on a computer) for the next or previous day.
+  const sheet = $('.q-sheet', view);
+  dayNav = { prev: prev && `${base}/${prev.w}/${prev.d}`, next: next && `${base}/${next.w}/${next.d}` };
+  swipeNav(sheet, dayNav);
+  const from = takeSlideIn();
+  if (from) sheet.classList.add('slide-in-' + from);
   const asks = text.querySelectorAll('.q-question');
   if (asks.length > 1 && dn > 1 && dn < 7) asks[asks.length - 1].classList.add('q-apply');
   // Picked sentences, as "paragraph.sentence" ids.
