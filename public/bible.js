@@ -295,7 +295,7 @@ async function renderChapter(view, list, book, chapter) {
   $('#bookPick', view).onclick = () => bookPicker(list, book, chapter);
   const scr = $('#scrPane', view);
   const bar = $('#verseBar', view);
-  if (on) wireGrip(view);
+  if (on) { wireGrip(view); guardEgwSelection(); }
   $('#egwToggle', view).onclick = () => { setEgw(!on); renderChapter(view, list, book, chapter); };
   const hide = $('#egwHide', view);
   if (hide) hide.onclick = () => { setEgw(false); renderChapter(view, list, book, chapter); };
@@ -538,6 +538,41 @@ function noteDialog(book, chapter, n, done) {
     const body = { ...Object.fromEntries(new FormData(e.target)), book: book.id, chapter, shared: isShared() };
     try { await api(saved ? '/bible-notes/' + n.id : '/bible-notes', { method: saved ? 'PUT' : 'POST', body }); dlg.close(); done(); saveNotesOffline(); toast(isShared() ? 'Comment saved for everyone.' : 'Note saved. Only you can see it.'); } catch (err) { toast(err.message, true); }
   };
+}
+
+// Selecting commentary text: dragging the end of the selection down past the bottom of the box
+// lands on the tab bar or the page around it, and the browser then grabs everything ABOVE the
+// starting word instead. Keep the end where it was and scroll the box a little instead, so the
+// selection keeps growing downward as the reader drags.
+let egwSelGuard = false;
+function guardEgwSelection() {
+  if (egwSelGuard) return;
+  egwSelGuard = true;
+  let last = null; // the last good end of the selection: { node, offset }
+  document.addEventListener('selectionchange', () => {
+    const list = document.getElementById('egwList');
+    const sel = getSelection();
+    if (!list || !sel.rangeCount || sel.isCollapsed || !sel.anchorNode || !list.contains(sel.anchorNode)) { last = null; return; }
+    const { anchorNode: a, anchorOffset: ao, focusNode: f, focusOffset: fo } = sel;
+    if (last && f === last.node && fo === last.offset) return; // our own fix below
+    const start = document.createRange();
+    start.setStart(a, ao);
+    const after = (n, o) => start.comparePoint(n, o) >= 0;
+    let jumped = !list.contains(f);
+    if (!jumped && last && after(last.node, last.offset) && !after(f, fo)) {
+      // It flipped from below the starting word to above it. Dragging back up past the start moves a
+      // word or a line at a time; a jump of many lines at once is the browser grabbing the text above.
+      const back = document.createRange();
+      back.setStart(f, fo); back.setEnd(a, ao);
+      jumped = back.toString().length > 80;
+    }
+    if (jumped && last) {
+      sel.setBaseAndExtent(a, ao, last.node, last.offset);
+      if (list.scrollTop + list.clientHeight < list.scrollHeight) list.scrollTop += 36;
+      return;
+    }
+    if (!jumped) last = { node: f, offset: fo };
+  });
 }
 
 // Drag the handle to resize the commentary box: up/down on phones, left/right on wide screens.
