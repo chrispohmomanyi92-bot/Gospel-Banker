@@ -64,6 +64,8 @@ const T = {
     savedShared: 'Comment saved for everyone.', savedMine: 'Note saved. Only you can see it.', egwAria: 'Ellen G. White commentary',
     gripAria: 'Drag to make the commentary bigger or smaller', whereAria: 'Book and chapter', prevAria: 'Previous', nextAria: 'Next',
     pickAria: (r) => `Now reading ${r}. Choose another book or chapter`, egwComment: 'EGW comment', langAria: 'Bible language: English. Tap for Kiswahili',
+    verseLang: '🌐 SW', verseLangAria: 'Show the chosen verses in Kiswahili', altFail: 'Could not load the other language. Check your internet.',
+    readOther: 'Read in Kiswahili', readBack: 'Read in English',
   },
   sw: {
     loadBible: 'Imeshindikana kufungua Biblia.', loadBook: 'Imeshindikana kufungua kitabu hiki.', home: '← Nyumbani', title: 'Biblia Takatifu',
@@ -92,6 +94,8 @@ const T = {
     savedShared: 'Maoni yamehifadhiwa kwa wote.', savedMine: 'Dokezo limehifadhiwa. Ni wewe tu unayeliona.', egwAria: 'Maoni ya Ellen G. White',
     gripAria: 'Buruta ili kukuza au kupunguza kisanduku cha maoni', whereAria: 'Kitabu na sura', prevAria: 'Iliyotangulia', nextAria: 'Inayofuata',
     pickAria: (r) => `Unasoma ${r}. Chagua kitabu au sura nyingine`, egwComment: 'Maoni ya EGW', langAria: 'Lugha ya Biblia: Kiswahili. Gusa kwa Kiingereza',
+    verseLang: '🌐 EN', verseLangAria: 'Onyesha aya ulizochagua kwa Kiingereza', altFail: 'Imeshindikana kufungua lugha nyingine. Angalia intaneti yako.',
+    readOther: 'Soma kwa Kiingereza', readBack: 'Soma kwa Kiswahili',
   },
 };
 const t = () => T[bibleLang()];
@@ -331,7 +335,7 @@ function backToLesson() {
 
 async function renderChapter(view, list, book, chapter) {
   const verse = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('v')) || null;
-  const lang = bibleLang(), tx = T[lang], bible = BIBLES[lang];
+  const lang = bibleLang(), tx = T[lang], bible = BIBLES[lang], other = lang === 'sw' ? 'en' : 'sw';
   view.innerHTML = `<div class="page narrow"><div class="empty">${tx.opening}</div></div>`;
   const on = egwOn();
   const [text, notes] = await Promise.all([bookText(book.id, lang), on ? chapterNotes(book.id, chapter, lang) : []]);
@@ -367,6 +371,7 @@ async function renderChapter(view, list, book, chapter) {
   };
   const noteHtml = (n) => `<article class="egw-note${n.mine ? ' mine' : ''}" data-from="${n.verse_from}" data-to="${n.verse_to}">
       ${n.mine ? `<span class="mine-tag">${tx.mineTag}</span>` : ''}${n.untranslated && tx.untranslated ? `<span class="mine-tag en-tag">${tx.untranslated}</span>` : ''}
+      ${n.starter && !n.untranslated ? `<button type="button" class="linkbtn note-lang" data-nlang="${n.id}" hidden>🌐 ${tx.readOther}</button>` : ''}
       <a class="egw-ref" href="#/bible/${book.id}/${chapter}?v=${n.verse_from}" data-jump="${n.verse_from}">${esc(ref)}:${span(n)}</a>
       ${n.title ? `<b class="egw-title">${esc(n.title)}</b>` : ''}
       <p>${esc(n.text)}</p>
@@ -387,10 +392,10 @@ async function renderChapter(view, list, book, chapter) {
         <h2 style="margin:6px 0 2px">${esc(ref)}</h2>
         <div class="muted small" style="margin-bottom:10px">${bible.name} · ${tx.tapHint(on)}</div>
         ${refForm()}
-        <div class="scripture">${verses.map((v, i) => `<p class="verse${verse === i + 1 ? ' hl' : ''}${on && noted.has(i + 1) ? ' has-note' : ''}" id="v${i + 1}" data-v="${i + 1}"${marks[i + 1] ? ` data-hl="${marks[i + 1]}"` : ''}><sup>${i + 1}</sup>${esc(v)}${on && noted.has(i + 1) ? '<span class="note-dot" title="${tx.egwComment}">📜</span>' : ''}</p>`).join('')}</div>
+        <div class="scripture">${verses.map((v, i) => `<p class="verse${verse === i + 1 ? ' hl' : ''}${on && noted.has(i + 1) ? ' has-note' : ''}" id="v${i + 1}" data-v="${i + 1}"${marks[i + 1] ? ` data-hl="${marks[i + 1]}"` : ''}><sup>${i + 1}</sup><span class="vt">${esc(v)}</span>${on && noted.has(i + 1) ? '<span class="note-dot" title="${tx.egwComment}">📜</span>' : ''}</p>`).join('')}</div>
         ${nav}
         <div class="verse-bar" id="verseBar" hidden>
-          <div class="vb-top"><b></b><span class="spacer"></span><button class="btn small hl-open" type="button" data-hlopen>🖍 ${tx.highlight}</button><button class="btn gold small" type="button" data-share>${tx.share}</button>
+          <div class="vb-top"><b></b><span class="spacer"></span><button class="btn small hl-open" type="button" data-hlopen>🖍 ${tx.highlight}</button><button class="btn small hl-open vb-lang" type="button" data-vlang aria-label="${tx.verseLangAria}">${tx.verseLang}</button><button class="btn gold small" type="button" data-share>${tx.share}</button>
             <button type="button" class="vb-x" data-clear aria-label="${tx.clear}">✕</button></div></div>
       </div>
       ${on ? `<aside class="egw-pane" aria-label="${tx.egwAria}">
@@ -502,6 +507,12 @@ async function renderChapter(view, list, book, chapter) {
     bar.hidden = !vs.length;
     if (!vs.length) return;
     $('b', bar).textContent = `${book.name} ${chapter}:${versesLabel(vs)}`;
+    // Large phone text: shrink the buttons to fit on one line, keeping room for the verse label.
+    const top = $('.vb-top', bar);
+    top.style.zoom = '';
+    const btns = [...top.querySelectorAll('button')];
+    const need = btns.reduce((w, x) => w + x.getBoundingClientRect().width + 8, 0) + 80;
+    if (need > top.clientWidth) top.style.zoom = Math.max(0.6, Math.floor((top.clientWidth / need) * 100) / 100);
   };
   drawBar();
   setTimeout(() => { restoring = false; remember(); }, 700);
@@ -544,7 +555,9 @@ async function renderChapter(view, list, book, chapter) {
     const vs = chosenList();
     if (!vs.length) return;
     const r = `${book.name} ${chapter}:${versesLabel(vs)}`;
-    const body = `“${vs.map((v) => verses[v - 1]).join(' ')}” ${tx.shared(r, bible.short)}`;
+    // Shares the words as shown: a verse switched to the other language is shared in that language.
+    const alt = vs.every((v) => $(`#v${v}`, view).classList.contains('alt'));
+    const body = `“${vs.map((v) => $(`#v${v} .vt`, view)?.textContent || verses[v - 1]).join(' ')}” ${tx.shared(r, alt ? BIBLES[other].short : bible.short)}`;
     try {
       if (navigator.share) await navigator.share({ text: body });
       else { await navigator.clipboard.writeText(body); toast(tx.copied(r)); }
@@ -554,6 +567,45 @@ async function renderChapter(view, list, book, chapter) {
   const add = $('#egwAdd', view);
   if (add) add.onclick = () => noteDialog(book, chapter, { verse_from: picked || shown || 1 }, reload);
   view.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => noteDialog(book, chapter, notes.find((n) => String(n.id) === b.dataset.edit), reload)));
+
+  // The same verses in the other language: tap verses, then 🌐. Tap 🌐 again to go back.
+  let otherVerses = null;
+  $('[data-vlang]', bar).onclick = async () => {
+    const vs = chosenList();
+    if (!vs.length) return;
+    try { otherVerses ||= (await bookText(book.id, other))[chapter - 1] || []; } catch { return toast(tx.altFail, true); }
+    const toOther = !vs.every((v) => $(`#v${v}`, view).classList.contains('alt'));
+    for (const v of vs) {
+      const el = $(`#v${v}`, view), vt = $('.vt', el);
+      if (toOther && otherVerses[v - 1]) { vt.textContent = otherVerses[v - 1]; vt.dataset.tag = BIBLES[other].short; el.classList.add('alt'); }
+      else { vt.textContent = verses[v - 1]; delete vt.dataset.tag; el.classList.remove('alt'); }
+    }
+    clearChosen();
+  };
+
+  // Each bundled EGW comment can be read in the other language too (where it has been translated).
+  if (on && notes.some((n) => n.starter && !n.untranslated)) {
+    chapterNotes(book.id, chapter, other).then((alt) => {
+      const byId = new Map(alt.filter((n) => n.starter && !n.untranslated).map((n) => [n.id, n]));
+      view.querySelectorAll('[data-nlang]').forEach((b) => {
+        const mine = notes.find((n) => n.id === b.dataset.nlang), theirs = byId.get(b.dataset.nlang);
+        if (!mine || !theirs || theirs.text === mine.text) return;
+        b.hidden = false;
+        let showing = false;
+        b.onclick = () => {
+          showing = !showing;
+          const card = b.closest('.egw-note'), n = showing ? theirs : mine;
+          $('p', card).textContent = n.text;
+          const h = $('.egw-title', card);
+          if (h) h.textContent = n.title;
+          card.classList.toggle('alt', showing);
+          b.textContent = `🌐 ${showing ? tx.readBack : tx.readOther}`;
+          const list = $('#egwList', view);
+          if (card.offsetTop < list.scrollTop) list.scrollTop = card.offsetTop - 6;
+        };
+      });
+    }).catch(() => {});
+  }
 }
 
 // The Highlight pop-up: Underline and nine colours. Tap one to mark the chosen verses,

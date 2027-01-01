@@ -1008,3 +1008,8 @@ dialog.sheet.q-note-dlg { margin: 12px auto auto; border-radius: var(--radius); 
 .q-pick-t b { display: block; line-height: 1.25; }
 .q-pick-t small, .q-pick-day small { display: block; color: var(--muted); font-size: .78rem; }
 .q-pick-day { width: 84px; flex: none; font-weight: 700; font-size: .9rem; }
+/* A verse or EGW comment switched to the other language: a small version tag in front */
+.scripture .verse.alt .vt { font-style: italic; }
+.scripture .verse.alt .vt::before { content: attr(data-tag); font: 700 .62rem system-ui, sans-serif; font-style: normal; letter-spacing: .5px; color: var(--gold); border: 1px solid var(--gold); border-radius: 6px; padding: 0 4px; margin-right: 6px; vertical-align: 2px; }
+.egw-note.alt p { font-style: italic; }
+.note-lang { float: right; font-weight: 600; font-size: .78rem; color: var(--egw-accent, var(--gold)); margin-left: 8px; }
