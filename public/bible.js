@@ -1,26 +1,100 @@
-// King James Version Bible reader. The text (public domain) is served as static
-// files, one per book, so chapters you have read stay available offline.
+// Bible reader in two languages: the King James Version (public domain) and the Swahili Union
+// Version (used with permission). The text is served as static files, one per book, so chapters
+// you have read stay available offline. Everything works the same in both; only the language changes.
 import { api, esc, toast, state } from './app.js';
-import { mountStatus, offlineNotes, saveNotesOffline } from './library-offline.js';
+import { mountStatus, offlineNotes, saveNotesOffline, saveLibraryOffline } from './library-offline.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
-const BASE = '/bible/kjv';
 const LAST_KEY = 'gb_bible_last';
-let books = null;
+// The reader's Bible language, remembered on the device. Book and chapter numbers are the same in
+// both, so switching keeps the place.
+export const BIBLES = {
+  en: { base: '/bible/kjv', short: 'KJV', name: 'King James Version', label: 'English' },
+  sw: { base: '/bible/suv', short: 'SUV', name: 'Swahili Union Version', label: 'Kiswahili' },
+};
+const LANG_KEY = 'gb_bible_lang';
+export const bibleLang = () => { try { return localStorage.getItem(LANG_KEY) === 'sw' ? 'sw' : 'en'; } catch { return 'en'; } };
+// Once Kiswahili is picked, the Swahili Bible stays saved for offline use even after switching back.
+export const setBibleLang = (l) => { try { localStorage.setItem(LANG_KEY, l === 'sw' ? 'sw' : 'en'); if (l === 'sw') localStorage.setItem('gb_library_sw', '1'); } catch {} };
+const booksCache = {};
 const bookCache = new Map();
 
-export async function bibleBooks() {
-  if (!books) books = await fetch(`${BASE}/books.json`).then((r) => { if (!r.ok) throw new Error('Could not load the Bible.'); return r.json(); });
-  return books;
-}
-async function bookText(id) {
-  if (!bookCache.has(id)) {
-    const p = fetch(`${BASE}/${id}.json`).then((r) => { if (!r.ok) throw new Error('Could not load this book.'); return r.json(); });
-    bookCache.set(id, p);
-    p.catch(() => bookCache.delete(id));
+export async function bibleBooks(lang = bibleLang()) {
+  if (!booksCache[lang]) {
+    booksCache[lang] = fetch(`${BIBLES[lang].base}/books.json`).then((r) => { if (!r.ok) throw new Error(T[lang].loadBible); return r.json(); });
+    booksCache[lang].catch(() => delete booksCache[lang]);
   }
-  return bookCache.get(id);
+  return booksCache[lang];
 }
+async function bookText(id, lang = bibleLang()) {
+  const key = `${lang}:${id}`;
+  if (!bookCache.has(key)) {
+    const p = fetch(`${BIBLES[lang].base}/${id}.json`).then((r) => { if (!r.ok) throw new Error(T[lang].loadBook); return r.json(); });
+    bookCache.set(key, p);
+    p.catch(() => bookCache.delete(key));
+  }
+  return bookCache.get(key);
+}
+
+// Every word the Bible screens show, in English and Swahili.
+const T = {
+  en: {
+    loadBible: 'Could not load the Bible.', loadBook: 'Could not load this book.', home: '← Home', title: 'Holy Bible',
+    cont: 'Continue reading', ot: 'Old Testament', nt: 'New Testament', free: 'The King James Version is in the public domain.',
+    goPh: 'Go to… e.g. John 3:16, Psalm 23', goAria: 'Go to a Bible reference', go: 'Go', goBad: 'Try a reference like "John 3:16" or "Psalm 23".',
+    allBooks: '← All books', books: '← Books', opening: 'Opening…', egw: 'EGW commentary', on: 'On', off: 'Off', styleAria: 'Reading style: font, size and colours',
+    of: (n) => `of ${n}`, tapHint: (on) => `tap a verse to share it${on ? ' or see its commentary' : ''}`, highlight: 'Highlight', share: 'Share ↗', clear: 'Clear selection',
+    add: 'Add', myNote: 'My note', addAria: (staff) => (staff ? 'Add a comment or a note' : 'Add my own note'), hide: 'Hide ✕', hideAria: 'Hide commentary',
+    noneYet: (r) => `No EGW comments on ${r} here yet`, searchFor: (r) => `Search EGW Writings for ${r} ↗`, noneVerse: (v) => `No EGW comment on verse ${v}.`,
+    verseBack: (v) => `‹ Verse ${v}`, nextComment: (v) => `Next comment: verse ${v} ›`, mineTag: '🔒 My note · only you can see it',
+    link: 'Link', readFull: 'Read the full comment', edit: 'Edit', vol: 'vol.', page: 'p.', original: 'Original', find: 'Find on EGW Writings ↗', untranslated: '',
+    shared: (r, short) => `(${r}, ${short}). Shared from The Gospel Banker`, copied: (r) => `${r} copied. Paste it anywhere to share.`,
+    rsTitle: 'Reading style', done: 'Done', size: 'Text size', smaller: 'Smaller text', bigger: 'Bigger text', font: 'Font', sample: 'In the beginning was the Word',
+    boxColour: 'Commentary box colour', language: 'Bible language', backLesson: '← Back to lesson',
+    colours: { gold: 'Gold', blue: 'Sky blue', green: 'Green', purple: 'Lavender', rose: 'Rose', sand: 'Sand', grey: 'Grey', night: 'Night' },
+    hl: 'Highlight', underline: 'Underline', current: 'Current', removeHl: 'Remove highlight',
+    hlNames: { red: 'Red', green: 'Green', blue: 'Blue', cyan: 'Cyan', magenta: 'Magenta', yellow: 'Yellow', purple: 'Purple', orange: 'Orange', pink: 'Pink' },
+    chooseBook: 'Choose a book', close: 'Close', nowReading: 'Now reading', booksBack: '‹ Books', chooseChapter: 'Choose a chapter',
+    dlgEdit: 'Edit', dlgAdd: 'Add', kindShared: 'EGW comment', kindMine: 'my note', forAll: 'EGW comment for everyone', forAllSub: 'All readers will see it',
+    priv: '🔒 My private note', privSub: 'Only you will see it', isShared: 'This comment is shown to every reader.', isMine: '🔒 Only you can see this note.',
+    from: 'From verse', to: 'To verse (optional)', heading: 'Heading (optional)', headingPh: 'e.g. The Eternity of Christ', commentOrNote: 'Comment or note',
+    copyright: 'The EGW Bible Commentary is copyrighted by the Ellen G. White Estate. Add short quotes with their reference, or longer text only if you have permission.',
+    source: 'Source', sourceOpt: 'Source (optional)', sourcePh: 'e.g. SDA Bible Commentary, vol. 5, p. 1126', linkOpt: 'Link (optional)',
+    del: 'Delete', cancel: 'Cancel', save: 'Save', delMine: 'Delete your note?', delShared: 'Delete this comment for everyone?',
+    savedShared: 'Comment saved for everyone.', savedMine: 'Note saved. Only you can see it.', egwAria: 'Ellen G. White commentary',
+    gripAria: 'Drag to make the commentary bigger or smaller', whereAria: 'Book and chapter', prevAria: 'Previous', nextAria: 'Next',
+    pickAria: (r) => `Now reading ${r}. Choose another book or chapter`, egwComment: 'EGW comment', langAria: 'Bible language: English. Tap for Kiswahili',
+  },
+  sw: {
+    loadBible: 'Imeshindikana kufungua Biblia.', loadBook: 'Imeshindikana kufungua kitabu hiki.', home: '← Nyumbani', title: 'Biblia Takatifu',
+    cont: 'Endelea kusoma', ot: 'Agano la Kale', nt: 'Agano Jipya', free: 'Swahili Union Version © Bible Society of Kenya na Bible Society of Tanzania. Imetumiwa kwa ruhusa.',
+    goPh: 'mf. Yohana 3:16, Zaburi 23', goAria: 'Nenda kwenye kifungu cha Biblia', go: 'Nenda', goBad: 'Jaribu kifungu kama "Yohana 3:16" au "Zaburi 23".',
+    allBooks: '← Vitabu vyote', books: '← Vitabu', opening: 'Inafunguliwa…', egw: 'Maoni ya EGW', on: 'Yapo', off: 'Hayapo', styleAria: 'Mtindo wa kusoma: herufi, ukubwa na rangi',
+    of: (n) => `kati ya ${n}`, tapHint: (on) => `gusa aya ili kuishiriki${on ? ' au kuona maoni yake' : ''}`, highlight: 'Weka rangi', share: 'Shiriki ↗', clear: 'Ondoa uchaguzi',
+    add: 'Ongeza', myNote: 'Dokezo langu', addAria: (staff) => (staff ? 'Ongeza maoni au dokezo' : 'Ongeza dokezo langu'), hide: 'Ficha ✕', hideAria: 'Ficha maoni',
+    noneYet: (r) => `Bado hakuna maoni ya EGW kwa ${r}`, searchFor: (r) => `Tafuta ${r} kwenye EGW Writings ↗`, noneVerse: (v) => `Hakuna maoni ya EGW kwa aya ya ${v}.`,
+    verseBack: (v) => `‹ Aya ${v}`, nextComment: (v) => `Maoni yanayofuata: aya ${v} ›`, mineTag: '🔒 Dokezo langu · ni wewe tu unayeliona',
+    link: 'Kiungo', readFull: 'Soma maoni kamili', edit: 'Hariri', vol: 'jalada', page: 'uk.', original: 'Asili', find: 'Tafuta kwenye EGW Writings ↗',
+    untranslated: 'Kwa Kiingereza · bado halijatafsiriwa',
+    shared: (r, short) => `(${r}, ${short}). Imeshirikiwa kutoka The Gospel Banker`, copied: (r) => `${r} imenakiliwa. Ibandike popote ili kuishiriki.`,
+    rsTitle: 'Mtindo wa kusoma', done: 'Sawa', size: 'Ukubwa wa herufi', smaller: 'Herufi ndogo zaidi', bigger: 'Herufi kubwa zaidi', font: 'Aina ya herufi', sample: 'Hapo mwanzo kulikuwako Neno', fontNames: { nunito: 'Nunito (duara)', atkinson: 'Atkinson (rahisi kusoma)' },
+    boxColour: 'Rangi ya kisanduku cha maoni', language: 'Lugha ya Biblia', backLesson: '← Rudi kwenye somo',
+    colours: { gold: 'Dhahabu', blue: 'Samawati', green: 'Kijani', purple: 'Zambarau hafifu', rose: 'Waridi', sand: 'Mchanga', grey: 'Kijivu', night: 'Usiku' },
+    hl: 'Weka rangi', underline: 'Pigia mstari', current: 'Iliyopo', removeHl: 'Ondoa rangi',
+    hlNames: { red: 'Nyekundu', green: 'Kijani', blue: 'Bluu', cyan: 'Samawati', magenta: 'Majenta', yellow: 'Njano', purple: 'Zambarau', orange: 'Machungwa', pink: 'Waridi' },
+    chooseBook: 'Chagua kitabu', close: 'Funga', nowReading: 'Unasoma sasa', booksBack: '‹ Vitabu', chooseChapter: 'Chagua sura',
+    dlgEdit: 'Hariri', dlgAdd: 'Ongeza', kindShared: 'maoni ya EGW', kindMine: 'dokezo langu', forAll: 'Maoni ya EGW kwa wote', forAllSub: 'Wasomaji wote wataona',
+    priv: '🔒 Dokezo langu la siri', privSub: 'Ni wewe tu utakayeliona', isShared: 'Maoni haya yanaonyeshwa kwa kila msomaji.', isMine: '🔒 Ni wewe tu unayeweza kuona dokezo hili.',
+    from: 'Kuanzia aya', to: 'Hadi aya (si lazima)', heading: 'Kichwa (si lazima)', headingPh: 'mf. Umilele wa Kristo', commentOrNote: 'Maoni au dokezo',
+    copyright: 'Maoni ya Biblia ya EGW yana hakimiliki ya Ellen G. White Estate. Ongeza nukuu fupi pamoja na marejeo yake, au maandishi marefu ikiwa tu una ruhusa.',
+    source: 'Chanzo', sourceOpt: 'Chanzo (si lazima)', sourcePh: 'mf. SDA Bible Commentary, jalada 5, uk. 1126', linkOpt: 'Kiungo (si lazima)',
+    del: 'Futa', cancel: 'Ghairi', save: 'Hifadhi', delMine: 'Ufute dokezo lako?', delShared: 'Ufute maoni haya kwa kila mtu?',
+    savedShared: 'Maoni yamehifadhiwa kwa wote.', savedMine: 'Dokezo limehifadhiwa. Ni wewe tu unayeliona.', egwAria: 'Maoni ya Ellen G. White',
+    gripAria: 'Buruta ili kukuza au kupunguza kisanduku cha maoni', whereAria: 'Kitabu na sura', prevAria: 'Iliyotangulia', nextAria: 'Inayofuata',
+    pickAria: (r) => `Unasoma ${r}. Chagua kitabu au sura nyingine`, egwComment: 'Maoni ya EGW', langAria: 'Lugha ya Biblia: Kiswahili. Gusa kwa Kiingereza',
+  },
+};
+const t = () => T[bibleLang()];
 
 export function lastRead() {
   try { return JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); } catch { return null; }
@@ -31,18 +105,26 @@ export function lastRead() {
 const saveLast = (pos) => { try { localStorage.setItem(LAST_KEY, JSON.stringify(pos)); } catch {} };
 export const lastLabel = (l) => `${l.name} ${l.chapter}${l.verse > 1 ? ':' + l.verse : ''}`;
 
-// "John 3:16", "1 cor 13", "ps 23:1-6", "Gen 1" -> { book, chapter, verse }
+// Common short forms of Swahili book names.
+const SW_ALIAS = { mwa: 'mwanzo', kut: 'kutoka', law: 'mambo ya walawi', walawi: 'mambo ya walawi', hes: 'hesabu', kum: 'kumbukumbu la torati', yos: 'yoshua', amu: 'waamuzi',
+  zab: 'zaburi', mit: 'mithali', mhu: 'mhubiri', wim: 'wimbo ulio bora', isa: 'isaya', yer: 'yeremia', omb: 'maombolezo', eze: 'ezekieli', dan: 'danieli',
+  mt: 'mathayo', mk: 'marko', lk: 'luka', yn: 'yohana', yoh: 'yohana', mdo: 'matendo ya mitume', matendo: 'matendo ya mitume', rum: 'warumi', gal: 'wagalatia',
+  efe: 'waefeso', flp: 'wafilipi', kol: 'wakolosai', ebr: 'waebrania', yak: 'yakobo', ufu: 'ufunuo wa yohana', ufunuo: 'ufunuo wa yohana' };
+
+// "John 3:16", "1 cor 13", "ps 23:1-6", "Gen 1", "Yohana 3:16" -> { book, chapter, verse }
 export async function parseRef(text) {
   const m = String(text).trim().toLowerCase().replace(/\s+/g, ' ').match(/^(\d\s?)?([a-z][a-z .]*?)\.?\s*(\d+)?(?:\s*[:.]\s*(\d+))?(?:\s*-\s*\d+)?$/);
   if (!m) return null;
   const name = ((m[1] || '').replace(/\s/g, '') + ' ' + m[2]).trim().replace(/\s+/g, ' ');
   const flat = name.replace(/[ .]/g, '');
-  const list = await bibleBooks();
+  // Book names in either language work ("Yohana 3:16" or "John 3:16").
+  const [en, sw] = await Promise.all([bibleBooks('en'), bibleBooks('sw').catch(() => [])]);
   const alias = { psalm: 'psalms', ps: 'psalms', song: 'song of solomon', songs: 'song of solomon', sos: 'song of solomon', jn: 'john', mt: 'matthew', mk: 'mark', lk: 'luke', rev: 'revelation', revelations: 'revelation', jas: 'james', phil: 'philippians', phm: 'philemon', jud: 'judges', judg: 'judges' };
-  const target = (alias[flat] || name).replace(/[ .]/g, '');
-  const b = list.find((x) => x.name.toLowerCase().replace(/ /g, '') === target)
+  const target = (alias[flat] || SW_ALIAS[flat] || name).replace(/[ .]/g, '');
+  const find = (list) => list.find((x) => x.name.toLowerCase().replace(/ /g, '') === target)
     || list.find((x) => x.abbrev === target)
     || list.find((x) => x.name.toLowerCase().replace(/ /g, '').startsWith(target) && target.length >= 2);
+  const b = find(en) || find(sw);
   if (!b) return null;
   const chapter = Math.min(Math.max(Number(m[3]) || 1, 1), b.chapters);
   return { book: b.id, chapter, verse: Number(m[4]) || null };
@@ -59,37 +141,47 @@ export async function renderBible(view, args) {
 }
 
 function refForm() {
-  return `<form class="row bible-go" id="bibleGo"><input type="search" name="ref" placeholder="Go to… e.g. John 3:16, Psalm 23" autocomplete="off" aria-label="Go to a Bible reference"><button class="btn">Go</button></form>`;
+  return `<form class="row bible-go" id="bibleGo"><input type="search" name="ref" placeholder="${t().goPh}" autocomplete="off" aria-label="${t().goAria}"><button class="btn">${t().go}</button></form>`;
 }
 function wireRefForm(view) {
   $('#bibleGo', view).onsubmit = async (e) => {
     e.preventDefault();
     const ref = await parseRef(new FormData(e.target).get('ref'));
-    if (!ref) return toast('Try a reference like "John 3:16" or "Psalm 23".', true);
+    if (!ref) return toast(t().goBad, true);
     location.hash = `#/bible/${ref.book}/${ref.chapter}${ref.verse ? '?v=' + ref.verse : ''}`;
   };
 }
 
-function renderIndex(view, list) {
+// English / Kiswahili switch. Changing it redraws the same screen in the other language.
+const langSwitch = () => `<div class="bible-lang" role="group" aria-label="Bible language / Lugha ya Biblia">${Object.entries(BIBLES).map(([id, b]) =>
+  `<button type="button" data-lang="${id}"${id === bibleLang() ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'}><b>${b.label}</b><small>${b.short}</small></button>`).join('')}</div>`;
+function wireLangSwitch(el, redraw) {
+  el.querySelectorAll('[data-lang]').forEach((b) => (b.onclick = () => { if (b.dataset.lang === bibleLang()) return; setBibleLang(b.dataset.lang); saveLibraryOffline(); redraw(); }));
+}
+
+async function renderIndex(view, list) {
   const last = lastRead();
-  const group = (t, label) => `<h3 class="bible-h">${label}</h3><div class="book-grid">${list.filter((b) => b.testament === t)
+  const name = last ? (list.find((b) => b.id === last.book)?.name || last.name) : '';
+  const group = (tt, label) => `<h3 class="bible-h">${label}</h3><div class="book-grid">${list.filter((b) => b.testament === tt)
     .map((b) => `<a href="#/bible/${b.id}">${esc(b.name)}</a>`).join('')}</div>`;
   view.innerHTML = `<div class="page narrow">
-    <a href="#/feed" class="muted small" style="text-decoration:none">← Home</a>
-    <h2 style="margin:6px 0 2px">📖 Holy Bible</h2>
-    <p class="muted" style="margin-top:0">King James Version</p>
+    <a href="#/feed" class="muted small" style="text-decoration:none">${t().home}</a>
+    <h2 style="margin:6px 0 2px">📖 ${t().title}</h2>
+    <p class="muted" style="margin-top:0">${BIBLES[bibleLang()].name}</p>
+    ${langSwitch()}
     <p class="offline-status small" id="offlineStatus" hidden></p>
     ${refForm()}
-    ${last ? `<a class="card row continue" href="#/bible/${last.book}/${last.chapter}"><span style="font-size:1.5rem">🔖</span><div style="flex:1"><b>Continue reading</b><div class="muted small">${esc(lastLabel(last))}</div></div><span>›</span></a>` : ''}
-    ${group('OT', 'Old Testament')}${group('NT', 'New Testament')}
-    <p class="muted small">The King James Version is in the public domain.</p></div>`;
+    ${last ? `<a class="card row continue" href="#/bible/${last.book}/${last.chapter}"><span style="font-size:1.5rem">🔖</span><div style="flex:1"><b>${t().cont}</b><div class="muted small">${esc(lastLabel({ ...last, name }))}</div></div><span>›</span></a>` : ''}
+    ${group('OT', t().ot)}${group('NT', t().nt)}
+    <p class="muted small">${t().free}</p></div>`;
   wireRefForm(view);
-  mountStatus($('#offlineStatus', view));
+  wireLangSwitch(view, async () => renderIndex(view, await bibleBooks()));
+  mountStatus($('#offlineStatus', view), bibleLang());
 }
 
 function renderChapters(view, book) {
   view.innerHTML = `<div class="page narrow">
-    <a href="#/bible" class="muted small" style="text-decoration:none">← All books</a>
+    <a href="#/bible" class="muted small" style="text-decoration:none">${t().allBooks}</a>
     <h2 style="margin:6px 0 12px">${esc(book.name)}</h2>
     <div class="chapter-grid">${Array.from({ length: book.chapters }, (_, i) => `<a href="#/bible/${book.id}/${i + 1}">${i + 1}</a>`).join('')}</div></div>`;
 }
@@ -149,23 +241,27 @@ function applyStyle(el, st) {
     el.style.setProperty(`--egw-${k}-dark`, d[i]);
   });
 }
-function styleSheet(view, onChange) {
+function styleSheet(view, onChange, onLang) {
   const st = readStyle();
   const dlg = document.createElement('dialog');
   dlg.className = 'sheet read-style';
   const draw = () => {
-    dlg.innerHTML = `<div class="row"><h3 style="margin:0">Reading style</h3><span class="spacer"></span><button class="btn small ghost" type="button" data-close>Done</button></div>
-      <div class="rs-label">Text size</div>
-      <div class="row rs-size"><button class="btn ghost" type="button" data-size="-1" aria-label="Smaller text">A−</button>
+    const tx = t();
+    dlg.innerHTML = `<div class="row"><h3 style="margin:0">${tx.rsTitle}</h3><span class="spacer"></span><button class="btn small ghost" type="button" data-close>${tx.done}</button></div>
+      <div class="rs-label">${tx.language}</div>
+      ${langSwitch()}
+      <div class="rs-label">${tx.size}</div>
+      <div class="row rs-size"><button class="btn ghost" type="button" data-size="-1" aria-label="${tx.smaller}">A−</button>
         <span class="rs-size-val">${Math.round(st.size / 1.1 * 100)}%</span>
-        <button class="btn ghost" type="button" data-size="1" aria-label="Bigger text">A+</button></div>
-      <div class="rs-label">Font</div>
+        <button class="btn ghost" type="button" data-size="1" aria-label="${tx.bigger}">A+</button></div>
+      <div class="rs-label">${tx.font}</div>
       <div class="rs-fonts">${READ_FONTS.map((f) => `<button type="button" class="rs-font${f.id === st.font ? ' on' : ''}" data-font="${f.id}" style="font-family:${esc(f.css)}">
-        <b>${esc(f.name)}</b><span>In the beginning was the Word</span></button>`).join('')}</div>
-      <div class="rs-label">Commentary box colour</div>
-      <div class="rs-colors">${EGW_COLORS.map(([id, name, ...light]) => [id, name, ...(isDark() ? EGW_DARK[id] : light)]).map(([id, name, bg, card, acc, ink]) => `<button type="button" class="rs-color${id === st.color ? ' on' : ''}" data-color="${id}" aria-label="${name}">
+        <b>${esc(tx.fontNames?.[f.id] || f.name)}</b><span>${tx.sample}</span></button>`).join('')}</div>
+      <div class="rs-label">${tx.boxColour}</div>
+      <div class="rs-colors">${EGW_COLORS.map(([id, , ...light]) => [id, tx.colours[id], ...(isDark() ? EGW_DARK[id] : light)]).map(([id, name, bg, card, acc, ink]) => `<button type="button" class="rs-color${id === st.color ? ' on' : ''}" data-color="${id}" aria-label="${name}">
         <span class="sw" style="background:${bg};border-color:${acc}"><span style="background:${card};color:${ink};border-color:${acc}">📜</span></span><small>${name}</small></button>`).join('')}</div>`;
     dlg.querySelector('[data-close]').onclick = () => dlg.close();
+    wireLangSwitch(dlg, () => { dlg.close(); onLang?.(); });
     dlg.querySelectorAll('[data-font]').forEach((b) => (b.onclick = () => { st.font = b.dataset.font; change(); }));
     dlg.querySelectorAll('[data-color]').forEach((b) => (b.onclick = () => { st.color = b.dataset.color; change(); }));
     dlg.querySelectorAll('[data-size]').forEach((b) => (b.onclick = () => { st.size = Math.round(Math.min(1.7, Math.max(0.85, st.size + Number(b.dataset.size) * 0.1)) * 100) / 100; change(); }));
@@ -176,6 +272,21 @@ function styleSheet(view, onChange) {
   dlg.onclose = () => dlg.remove();
   dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
 }
+// Keep the reader's top row (Books, EGW, language, Aa) on one line, even with a large phone text
+// size: shrink the whole row just enough to fit instead of wrapping.
+function fitOneLine(row) {
+  const fit = () => {
+    if (!row.isConnected) { removeEventListener('resize', fit); return; }
+    row.style.zoom = '';
+    const kids = [...row.children].filter((c) => !c.classList.contains('spacer'));
+    const need = kids.reduce((w, c) => w + c.getBoundingClientRect().width, 0) + 8 * (kids.length - 1);
+    const have = row.clientWidth;
+    if (need > have) row.style.zoom = Math.max(0.6, Math.floor((have / need) * 100) / 100);
+  };
+  requestAnimationFrame(fit);
+  addEventListener('resize', fit);
+}
+
 // Highlighter: verses marked by the reader, kept on this device (works offline).
 // [id, name, colour on the picker, text colour on the picker]. On the verse the colour is
 // see-through, so the words stay easy to read in light and dark mode.
@@ -204,25 +315,26 @@ export const hlStyle = HL_COLORS.map(([id, , c]) => `--hl-${id}:${tint(c, id ===
 const span = (n) => (n.verse_to > n.verse_from ? `${n.verse_from}–${n.verse_to}` : `${n.verse_from}`);
 
 // EGW comments for a chapter: from the server, or from the copy saved on the phone when offline.
-async function chapterNotes(book, chapter) {
+async function chapterNotes(book, chapter, lang = bibleLang()) {
   if (navigator.onLine) {
-    try { return await api(`/bible-notes/${book}/${chapter}`); } catch {}
+    try { return await api(`/bible-notes/${book}/${chapter}?lang=${lang}`); } catch {}
   }
-  return (await offlineNotes(book, chapter)) || [];
+  return (await offlineNotes(book, chapter, lang)) || [];
 }
 
 // When a Bible text was opened from a Sabbath School lesson: a button back to the same place.
 function backToLesson() {
   let r = null;
   try { r = JSON.parse(sessionStorage.getItem('gb_ss_return') || 'null'); } catch {}
-  return r?.hash ? `<a class="btn small gold back-lesson" href="${esc(r.hash)}" style="text-decoration:none">← Back to lesson</a>` : '';
+  return r?.hash ? `<a class="btn small gold back-lesson" href="${esc(r.hash)}" style="text-decoration:none">${t().backLesson}</a>` : '';
 }
 
 async function renderChapter(view, list, book, chapter) {
   const verse = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('v')) || null;
-  view.innerHTML = '<div class="page narrow"><div class="empty">Opening…</div></div>';
+  const lang = bibleLang(), tx = T[lang], bible = BIBLES[lang];
+  view.innerHTML = `<div class="page narrow"><div class="empty">${tx.opening}</div></div>`;
   const on = egwOn();
-  const [text, notes] = await Promise.all([bookText(book.id), on ? chapterNotes(book.id, chapter) : []]);
+  const [text, notes] = await Promise.all([bookText(book.id, lang), on ? chapterNotes(book.id, chapter, lang) : []]);
   const verses = text[chapter - 1] || [];
   const marks = chapterHl(book.id, chapter);
   // Coming back to the chapter last read (and not to a given verse): put everything back where it was.
@@ -238,6 +350,7 @@ async function renderChapter(view, list, book, chapter) {
     ${next ? `<a class="btn ghost small" href="#/bible/${next[0]}/${next[1]}">${esc(label(next))} ›</a>` : ''}</div>`;
   const noted = new Set(notes.flatMap((n) => Array.from({ length: n.verse_to - n.verse_from + 1 }, (_, i) => n.verse_from + i)));
   const ref = `${book.name} ${chapter}`;
+  const enRef = `${book.en || book.name} ${chapter}`; // EGW Writings is searched in English
   const egwSearch = (r) => `https://egwwritings.org/search?query=${encodeURIComponent(r)}`;
   // Bundled comments read "SDA Bible Commentary, vol. 1, p. 1081 (Letter 131, 1897)". Show both
   // references, then one EGW Writings link that searches the comment's opening words in quotes.
@@ -245,53 +358,57 @@ async function renderChapter(view, list, book, chapter) {
     const m = String(n.source || '').match(/^SDA Bible Commentary, vol\. (\d), p\. (\d+)\s*\((.*)\)\.?$/);
     if (!m) return esc(n.source || '');
     const words = [];
-    for (const w of String(n.text).split(/[\s—–]+/)) { if (!w || /[“”"‘’'(\[]/.test(w) || words.length === 9) break; words.push(w.replace(/[^\p{L}\p{N}]+$/u, '')); if (/[.;:?!]$/.test(w)) break; }
+    for (const w of String(n.en_start || n.text).split(/[\s—–]+/)) { if (!w || /[“”"‘’'(\[]/.test(w) || words.length === 9) break; words.push(w.replace(/[^\p{L}\p{N}]+$/u, '')); if (/[.;:?!]$/.test(w)) break; }
     const phrase = words.length >= 4 ? `"${words.join(' ')}"` : words.join(' ');
     // Typing a reference before the words finds nothing there, so the link searches the words alone.
     // The results list every writing with those words by its reference (1BC 1081.2, Lt 131, 1897, par. 5).
-    return `SDA Bible Commentary, vol. ${m[1]}, p. ${m[2]} · Original: ${esc(m[3])}`
-      + ` · <a href="${egwSearch(phrase || `${m[1]}BC ${m[2]}`)}" target="_blank" rel="noopener">Find on EGW Writings ↗</a>`;
+    return `SDA Bible Commentary, ${tx.vol} ${m[1]}, ${tx.page} ${m[2]} · ${tx.original}: ${esc(m[3])}`
+      + ` · <a href="${egwSearch(phrase || `${m[1]}BC ${m[2]}`)}" target="_blank" rel="noopener">${tx.find}</a>`;
   };
   const noteHtml = (n) => `<article class="egw-note${n.mine ? ' mine' : ''}" data-from="${n.verse_from}" data-to="${n.verse_to}">
-      ${n.mine ? '<span class="mine-tag">🔒 My note · only you can see it</span>' : ''}
+      ${n.mine ? `<span class="mine-tag">${tx.mineTag}</span>` : ''}${n.untranslated && tx.untranslated ? `<span class="mine-tag en-tag">${tx.untranslated}</span>` : ''}
       <a class="egw-ref" href="#/bible/${book.id}/${chapter}?v=${n.verse_from}" data-jump="${n.verse_from}">${esc(ref)}:${span(n)}</a>
       ${n.title ? `<b class="egw-title">${esc(n.title)}</b>` : ''}
       <p>${esc(n.text)}</p>
-      <div class="muted small egw-src">${[n.starter ? starterSource(n) : n.source ? esc(n.source) : '', n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">${n.mine ? 'Link' : 'Read the full comment'} ↗</a>` : '',
-        n.mine || (isStaff() && !n.starter) ? `<button type="button" class="linkbtn" data-edit="${n.id}">Edit</button>` : ''].filter(Boolean).join(' · ')}</div></article>`;
+      <div class="muted small egw-src">${[n.starter ? starterSource(n) : n.source ? esc(n.source) : '', n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">${n.mine ? tx.link : tx.readFull} ↗</a>` : '',
+        n.mine || (isStaff() && !n.starter) ? `<button type="button" class="linkbtn" data-edit="${n.id}">${tx.edit}</button>` : ''].filter(Boolean).join(' · ')}</div></article>`;
   view.innerHTML = `<div class="page bible-reader${on ? ' split' : ' narrow'}" style="${hlStyle}">
-    <div class="row bible-top"><a href="#/bible" class="muted small" style="text-decoration:none">← Books</a><span class="spacer"></span>${backToLesson()}
-      <button type="button" class="egw-toggle${on ? ' on' : ''}" id="egwToggle" aria-pressed="${on}">📜 EGW commentary: <b>${on ? 'On' : 'Off'}</b></button>
-      <button type="button" class="aa-btn" id="readStyle" aria-label="Reading style: font, size and colours">Aa</button></div>
-    <div class="bible-where" role="navigation" aria-label="Book and chapter">
-      ${prev ? `<a class="bw-step" href="#/bible/${prev[0]}/${prev[1]}" aria-label="Previous: ${esc(label(prev))}">‹</a>` : '<span class="bw-step off" aria-hidden="true">‹</span>'}
-      <button type="button" class="bw-pick" id="bookPick" aria-haspopup="dialog" aria-label="Now reading ${esc(ref)}. Choose another book or chapter">
-        <span class="bw-ico">📖</span><b>${esc(book.name)} ${chapter}</b><span class="bw-ch">of ${book.chapters}</span><span class="bw-caret">▾</span></button>
-      ${next ? `<a class="bw-step" href="#/bible/${next[0]}/${next[1]}" aria-label="Next: ${esc(label(next))}">›</a>` : '<span class="bw-step off" aria-hidden="true">›</span>'}</div>
+    <div class="row bible-top"><a href="#/bible" class="muted small" style="text-decoration:none">${tx.books}</a><span class="spacer"></span>${backToLesson()}
+      <button type="button" class="egw-toggle${on ? ' on' : ''}" id="egwToggle" aria-pressed="${on}">📜 ${tx.egw}: <b>${on ? tx.on : tx.off}</b></button>
+      <button type="button" class="lang-btn" id="langBtn" aria-label="${tx.langAria}">${lang === 'sw' ? 'SW' : 'EN'}</button>
+      <button type="button" class="aa-btn" id="readStyle" aria-label="${tx.styleAria}">Aa</button></div>
+    <div class="bible-where" role="navigation" aria-label="${tx.whereAria}">
+      ${prev ? `<a class="bw-step" href="#/bible/${prev[0]}/${prev[1]}" aria-label="${tx.prevAria}: ${esc(label(prev))}">‹</a>` : '<span class="bw-step off" aria-hidden="true">‹</span>'}
+      <button type="button" class="bw-pick" id="bookPick" aria-haspopup="dialog" aria-label="${esc(tx.pickAria(ref))}">
+        <span class="bw-ico">📖</span><b>${esc(book.name)} ${chapter}</b><span class="bw-ch">${tx.of(book.chapters)}</span><span class="bw-caret">▾</span></button>
+      ${next ? `<a class="bw-step" href="#/bible/${next[0]}/${next[1]}" aria-label="${tx.nextAria}: ${esc(label(next))}">›</a>` : '<span class="bw-step off" aria-hidden="true">›</span>'}</div>
     <div class="bible-panes">
       <div class="scripture-pane" id="scrPane">
         <h2 style="margin:6px 0 2px">${esc(ref)}</h2>
-        <div class="muted small" style="margin-bottom:10px">King James Version · tap a verse to share it${on ? ' or see its commentary' : ''}</div>
+        <div class="muted small" style="margin-bottom:10px">${bible.name} · ${tx.tapHint(on)}</div>
         ${refForm()}
-        <div class="scripture">${verses.map((v, i) => `<p class="verse${verse === i + 1 ? ' hl' : ''}${on && noted.has(i + 1) ? ' has-note' : ''}" id="v${i + 1}" data-v="${i + 1}"${marks[i + 1] ? ` data-hl="${marks[i + 1]}"` : ''}><sup>${i + 1}</sup>${esc(v)}${on && noted.has(i + 1) ? '<span class="note-dot" title="EGW comment">📜</span>' : ''}</p>`).join('')}</div>
+        <div class="scripture">${verses.map((v, i) => `<p class="verse${verse === i + 1 ? ' hl' : ''}${on && noted.has(i + 1) ? ' has-note' : ''}" id="v${i + 1}" data-v="${i + 1}"${marks[i + 1] ? ` data-hl="${marks[i + 1]}"` : ''}><sup>${i + 1}</sup>${esc(v)}${on && noted.has(i + 1) ? '<span class="note-dot" title="${tx.egwComment}">📜</span>' : ''}</p>`).join('')}</div>
         ${nav}
         <div class="verse-bar" id="verseBar" hidden>
-          <div class="vb-top"><b></b><span class="spacer"></span><button class="btn small hl-open" type="button" data-hlopen>🖍 Highlight</button><button class="btn gold small" type="button" data-share>Share ↗</button>
-            <button type="button" class="vb-x" data-clear aria-label="Clear selection">✕</button></div></div>
+          <div class="vb-top"><b></b><span class="spacer"></span><button class="btn small hl-open" type="button" data-hlopen>🖍 ${tx.highlight}</button><button class="btn gold small" type="button" data-share>${tx.share}</button>
+            <button type="button" class="vb-x" data-clear aria-label="${tx.clear}">✕</button></div></div>
       </div>
-      ${on ? `<aside class="egw-pane" aria-label="Ellen G. White commentary">
-        <div class="egw-grip" id="egwGrip" role="separator" tabindex="0" aria-label="Drag to make the commentary bigger or smaller"><span></span></div>
+      ${on ? `<aside class="egw-pane" aria-label="${tx.egwAria}">
+        <div class="egw-grip" id="egwGrip" role="separator" tabindex="0" aria-label="${tx.gripAria}"><span></span></div>
         <div class="egw-head"><span>📜 <b>EGW</b> <span class="muted small" id="egwAt"></span></span><span class="spacer"></span>
-          <button type="button" class="btn small gold" id="egwAdd" aria-label="${isStaff() ? 'Add a comment or a note' : 'Add my own note'}">+ ${isStaff() ? 'Add' : 'My note'}</button>
-          <button type="button" class="btn small ghost" id="egwHide" aria-label="Hide commentary">Hide ✕</button></div>
+          <button type="button" class="btn small gold" id="egwAdd" aria-label="${tx.addAria(isStaff())}">+ ${isStaff() ? tx.add : tx.myNote}</button>
+          <button type="button" class="btn small ghost" id="egwHide" aria-label="${tx.hideAria}">${tx.hide}</button></div>
         <div class="egw-status muted small" id="egwStatus"></div>
-        <div class="egw-list" id="egwList">${notes.length ? notes.map(noteHtml).join('') : `<div class="empty small-empty"><b>No EGW comments on ${esc(ref)} here yet</b>
-          <p><a href="${egwSearch(ref)}" target="_blank" rel="noopener">Search EGW Writings for ${esc(ref)} ↗</a></p></div>`}</div>
+        <div class="egw-list" id="egwList">${notes.length ? notes.map(noteHtml).join('') : `<div class="empty small-empty"><b>${esc(tx.noneYet(ref))}</b>
+          <p><a href="${egwSearch(enRef)}" target="_blank" rel="noopener">${esc(tx.searchFor(enRef))}</a></p></div>`}</div>
       </aside>` : ''}
     </div></div>`;
   wireRefForm(view);
   applyStyle($('.bible-reader', view), readStyle());
-  $('#readStyle', view).onclick = () => styleSheet(view);
+  const redraw = async () => renderChapter(view, await bibleBooks(), (await bibleBooks()).find((b) => b.id === book.id), chapter);
+  $('#readStyle', view).onclick = () => styleSheet(view, null, redraw);
+  $('#langBtn', view).onclick = () => { setBibleLang(lang === 'sw' ? 'en' : 'sw'); saveLibraryOffline(); redraw(); };
+  fitOneLine($('.bible-top', view));
   $('#bookPick', view).onclick = () => bookPicker(list, book, chapter);
   const scr = $('#scrPane', view);
   const bar = $('#verseBar', view);
@@ -312,9 +429,9 @@ async function renderChapter(view, list, book, chapter) {
     const next = cards.find((c) => Number(c.dataset.from) > v);
     const prev = [...cards].reverse().find((c) => Number(c.dataset.to) < v);
     const status = $('#egwStatus', view);
-    status.innerHTML = here.length ? '' : `<div class="egw-none"><b>No EGW comment on verse ${v}.</b>
-      <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${prev ? `<button type="button" class="btn small ghost" data-go="${prev.dataset.from}">‹ Verse ${prev.dataset.from}</button>` : ''}
-      ${next ? `<button type="button" class="btn small ghost" data-go="${next.dataset.from}">Next comment: verse ${next.dataset.from} ›</button>` : ''}</div></div>`;
+    status.innerHTML = here.length ? '' : `<div class="egw-none"><b>${tx.noneVerse(v)}</b>
+      <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">${prev ? `<button type="button" class="btn small ghost" data-go="${prev.dataset.from}">${tx.verseBack(prev.dataset.from)}</button>` : ''}
+      ${next ? `<button type="button" class="btn small ghost" data-go="${next.dataset.from}">${tx.nextComment(next.dataset.from)}</button>` : ''}</div></div>`;
     status.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => $(`#v${b.dataset.go}`, view)?.scrollIntoView({ block: 'start', behavior: 'smooth' })));
     $('#egwList', view).scrollTop = 0;
     remember();
@@ -421,16 +538,16 @@ async function renderChapter(view, list, book, chapter) {
   $('[data-hlopen]', bar).onclick = () => {
     const vs = chosenList();
     const now = vs.every((v) => marks[v] === marks[vs[0]]) ? marks[vs[0]] || '' : '';
-    highlightSheet(`${book.name} ${chapter}:${versesLabel(vs)}`, now, mark);
+    highlightSheet(`${book.name} ${chapter}:${versesLabel(vs)}`, now, mark, lang);
   };
   $('[data-share]', bar).onclick = async () => {
     const vs = chosenList();
     if (!vs.length) return;
     const r = `${book.name} ${chapter}:${versesLabel(vs)}`;
-    const body = `“${vs.map((v) => verses[v - 1]).join(' ')}” (${r}, KJV). Shared from The Gospel Banker`;
+    const body = `“${vs.map((v) => verses[v - 1]).join(' ')}” ${tx.shared(r, bible.short)}`;
     try {
       if (navigator.share) await navigator.share({ text: body });
-      else { await navigator.clipboard.writeText(body); toast(`${r} copied. Paste it anywhere to share.`); }
+      else { await navigator.clipboard.writeText(body); toast(tx.copied(r)); }
     } catch { /* cancelled */ }
   };
   const reload = () => renderChapter(view, list, book, chapter);
@@ -441,17 +558,18 @@ async function renderChapter(view, list, book, chapter) {
 
 // The Highlight pop-up: Underline and nine colours. Tap one to mark the chosen verses,
 // the bin removes the mark, the tick closes it.
-export function highlightSheet(ref, now, onPick) {
+export function highlightSheet(ref, now, onPick, lang = 'en') {
+  const tx = T[lang] || T.en;
   const dlg = document.createElement('dialog');
   dlg.className = 'hl-sheet';
   const row = (id, name, bg, ink) => `<button type="button" class="hl-row${id === now ? ' on' : ''}" data-pick="${id}" style="background:${bg};color:${ink}">
-    <span>${name}</span>${id === now ? '<span class="hl-tick" aria-label="Current">✓</span>' : ''}</button>`;
-  dlg.innerHTML = `<div class="hl-head"><span class="hl-head-ico" aria-hidden="true">🖍</span><h3>Highlight</h3>
-      <button type="button" class="hl-done" data-close aria-label="Done">✓</button></div>
-    <div class="hl-list">${row('underline', 'Underline', 'var(--surface)', 'var(--ink)')}
-      ${HL_COLORS.map(([id, name, c, ink]) => row(id, name, c, ink)).join('')}</div>
+    <span>${name}</span>${id === now ? `<span class="hl-tick" aria-label="${tx.current}">✓</span>` : ''}</button>`;
+  dlg.innerHTML = `<div class="hl-head"><span class="hl-head-ico" aria-hidden="true">🖍</span><h3>${tx.hl}</h3>
+      <button type="button" class="hl-done" data-close aria-label="${tx.done}">✓</button></div>
+    <div class="hl-list">${row('underline', tx.underline, 'var(--surface)', 'var(--ink)')}
+      ${HL_COLORS.map(([id, , c, ink]) => row(id, tx.hlNames[id], c, ink)).join('')}</div>
     <div class="hl-foot"><span class="muted small">${esc(ref)}</span><span class="spacer"></span>
-      <button type="button" class="hl-bin" data-pick="" aria-label="Remove highlight" title="Remove highlight"${now ? '' : ' disabled'}>🗑</button></div>`;
+      <button type="button" class="hl-bin" data-pick="" aria-label="${tx.removeHl}" title="${tx.removeHl}"${now ? '' : ' disabled'}>🗑</button></div>`;
   dlg.querySelector('[data-close]').onclick = () => dlg.close();
   dlg.querySelectorAll('[data-pick]').forEach((b) => (b.onclick = () => { dlg.close(); onPick(b.dataset.pick); }));
   document.body.append(dlg); dlg.showModal();
@@ -464,12 +582,13 @@ function bookPicker(list, book, chapter) {
   const dlg = document.createElement('dialog');
   dlg.className = 'sheet book-picker';
   const go = (b, c) => { dlg.close(); location.hash = `#/bible/${b}/${c}`; };
+  const tx = t();
   const showBooks = () => {
-    const group = (t, title) => `<h4 class="bible-h">${title}</h4><div class="book-grid">${list.filter((b) => b.testament === t)
+    const group = (tt, title) => `<h4 class="bible-h">${title}</h4><div class="book-grid">${list.filter((b) => b.testament === tt)
       .map((b) => `<button type="button" data-book="${b.id}"${b.id === book.id ? ' class="on" aria-current="true"' : ''}>${esc(b.name)}</button>`).join('')}</div>`;
-    dlg.innerHTML = `<div class="sheet-head"><h3>Choose a book</h3><button class="btn small ghost" type="button" data-close>Close</button></div>
-      <p class="muted small" style="margin:0">Now reading <b>${esc(book.name)} ${chapter}</b></p>
-      ${group('OT', 'Old Testament')}${group('NT', 'New Testament')}`;
+    dlg.innerHTML = `<div class="sheet-head"><h3>${tx.chooseBook}</h3><button class="btn small ghost" type="button" data-close>${tx.close}</button></div>
+      <p class="muted small" style="margin:0">${tx.nowReading} <b>${esc(book.name)} ${chapter}</b></p>
+      ${group('OT', tx.ot)}${group('NT', tx.nt)}`;
     dlg.querySelector('[data-close]').onclick = () => dlg.close();
     dlg.querySelectorAll('[data-book]').forEach((x) => (x.onclick = () => {
       const b = list.find((y) => y.id === Number(x.dataset.book));
@@ -478,8 +597,8 @@ function bookPicker(list, book, chapter) {
     dlg.querySelector('.on')?.scrollIntoView({ block: 'center' });
   };
   const showChapters = (b) => {
-    dlg.innerHTML = `<div class="sheet-head"><button class="btn small ghost" type="button" data-back>‹ Books</button><h3>${esc(b.name)}</h3><button class="btn small ghost" type="button" data-close>Close</button></div>
-      <p class="muted small" style="margin:0 0 10px">Choose a chapter</p>
+    dlg.innerHTML = `<div class="sheet-head"><button class="btn small ghost" type="button" data-back>${tx.booksBack}</button><h3>${esc(b.name)}</h3><button class="btn small ghost" type="button" data-close>${tx.close}</button></div>
+      <p class="muted small" style="margin:0 0 10px">${tx.chooseChapter}</p>
       <div class="chapter-grid">${Array.from({ length: b.chapters }, (_, i) => `<button type="button" data-ch="${i + 1}"${b.id === book.id && i + 1 === chapter ? ' class="on" aria-current="true"' : ''}>${i + 1}</button>`).join('')}</div>`;
     dlg.querySelector('[data-close]').onclick = () => dlg.close();
     dlg.querySelector('[data-back]').onclick = showBooks;
@@ -497,23 +616,24 @@ function noteDialog(book, chapter, n, done) {
   const staff = isStaff();
   // Members only write private notes. Staff choose: shared with everyone (default) or private.
   const shared0 = saved ? !n.mine : staff;
+  const lang = bibleLang(), tx = T[lang];
   const dlg = document.createElement('dialog');
-  dlg.innerHTML = `<form><h3>${saved ? 'Edit' : 'Add'} <span class="dlg-kind">${shared0 ? 'EGW comment' : 'my note'}</span> · ${esc(book.name)} ${chapter}</h3>
+  dlg.innerHTML = `<form><h3>${saved ? tx.dlgEdit : tx.dlgAdd} <span class="dlg-kind">${shared0 ? tx.kindShared : tx.kindMine}</span> · ${esc(book.name)} ${chapter}</h3>
     ${staff && !saved ? `<div class="choice note-who">
-      <label><input type="radio" name="shared" value="1" ${shared0 ? 'checked' : ''}> <span><b>EGW comment for everyone</b><small>All readers will see it</small></span></label>
-      <label><input type="radio" name="shared" value="0" ${shared0 ? '' : 'checked'}> <span><b>🔒 My private note</b><small>Only you will see it</small></span></label></div>`
-      : `<p class="muted small">${shared0 ? 'This comment is shown to every reader.' : '🔒 Only you can see this note.'}</p>`}
-    <div class="row"><label class="field" style="flex:1"><span>From verse</span><input type="number" name="verse_from" min="1" max="200" required value="${n?.verse_from ?? 1}"></label>
-      <label class="field" style="flex:1"><span>To verse (optional)</span><input type="number" name="verse_to" min="1" max="200" value="${n?.verse_to && n.verse_to !== n.verse_from ? n.verse_to : ''}"></label></div>
-    <label class="field"><span>Heading (optional)</span><input type="text" name="title" maxlength="160" value="${esc(n?.title || '')}" placeholder="e.g. The Eternity of Christ"></label>
-    <label class="field"><span>${staff ? 'Comment or note' : 'My note'}</span><textarea name="text" rows="6" required maxlength="6000">${esc(n?.text || '')}</textarea></label>
+      <label><input type="radio" name="shared" value="1" ${shared0 ? 'checked' : ''}> <span><b>${tx.forAll}</b><small>${tx.forAllSub}</small></span></label>
+      <label><input type="radio" name="shared" value="0" ${shared0 ? '' : 'checked'}> <span><b>${tx.priv}</b><small>${tx.privSub}</small></span></label></div>`
+      : `<p class="muted small">${shared0 ? tx.isShared : tx.isMine}</p>`}
+    <div class="row"><label class="field" style="flex:1"><span>${tx.from}</span><input type="number" name="verse_from" min="1" max="200" required value="${n?.verse_from ?? 1}"></label>
+      <label class="field" style="flex:1"><span>${tx.to}</span><input type="number" name="verse_to" min="1" max="200" value="${n?.verse_to && n.verse_to !== n.verse_from ? n.verse_to : ''}"></label></div>
+    <label class="field"><span>${tx.heading}</span><input type="text" name="title" maxlength="160" value="${esc(n?.title || '')}" placeholder="${tx.headingPh}"></label>
+    <label class="field"><span>${staff ? tx.commentOrNote : tx.myNote}</span><textarea name="text" rows="6" required maxlength="6000">${esc(n?.text || '')}</textarea></label>
     <div class="shared-only">
-      <p class="muted small">The EGW Bible Commentary is copyrighted by the Ellen G. White Estate. Add short quotes with their reference, or longer text only if you have permission.</p>
+      <p class="muted small">${tx.copyright}</p>
     </div>
-    <label class="field"><span class="src-label">Source</span><input type="text" name="source" maxlength="300" value="${esc(n?.source || '')}" placeholder="e.g. SDA Bible Commentary, vol. 5, p. 1126"></label>
-    <label class="field"><span>Link (optional)</span><input type="url" name="link" maxlength="500" value="${esc(n?.link || '')}" placeholder="https://egwwritings.org/…"></label>
-    <div class="row">${saved ? '<button class="btn danger small" type="button" id="delNote">Delete</button>' : ''}<span class="spacer"></span>
-      <button class="btn ghost" type="button" id="cancelNote">Cancel</button><button class="btn">${saved ? 'Save' : 'Add'}</button></div></form>`;
+    <label class="field"><span class="src-label">${tx.source}</span><input type="text" name="source" maxlength="300" value="${esc(n?.source || '')}" placeholder="${tx.sourcePh}"></label>
+    <label class="field"><span>${tx.linkOpt}</span><input type="url" name="link" maxlength="500" value="${esc(n?.link || '')}" placeholder="https://egwwritings.org/…"></label>
+    <div class="row">${saved ? `<button class="btn danger small" type="button" id="delNote">${tx.del}</button>` : ''}<span class="spacer"></span>
+      <button class="btn ghost" type="button" id="cancelNote">${tx.cancel}</button><button class="btn">${saved ? tx.save : tx.dlgAdd}</button></div></form>`;
   document.body.append(dlg); dlg.showModal();
   dlg.onclose = () => dlg.remove();
   const form = $('form', dlg);
@@ -522,21 +642,22 @@ function noteDialog(book, chapter, n, done) {
     const sh = isShared();
     $('.shared-only', dlg).hidden = !sh;
     form.source.required = sh;
-    $('.src-label', dlg).textContent = sh ? 'Source' : 'Source (optional)';
-    $('.dlg-kind', dlg).textContent = sh ? 'EGW comment' : 'my note';
+    $('.src-label', dlg).textContent = sh ? tx.source : tx.sourceOpt;
+    $('.dlg-kind', dlg).textContent = sh ? tx.kindShared : tx.kindMine;
   };
   form.querySelectorAll('[name="shared"]').forEach((r) => (r.onchange = sync));
   sync();
   $('#cancelNote', dlg).onclick = () => dlg.close();
   const del = $('#delNote', dlg);
   if (del) del.onclick = async () => {
-    if (!confirm(n.mine ? 'Delete your note?' : 'Delete this comment for everyone?')) return;
+    if (!confirm(n.mine ? tx.delMine : tx.delShared)) return;
     try { await api('/bible-notes/' + n.id, { method: 'DELETE' }); dlg.close(); done(); saveNotesOffline(); } catch (err) { toast(err.message, true); }
   };
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const body = { ...Object.fromEntries(new FormData(e.target)), book: book.id, chapter, shared: isShared() };
-    try { await api(saved ? '/bible-notes/' + n.id : '/bible-notes', { method: saved ? 'PUT' : 'POST', body }); dlg.close(); done(); saveNotesOffline(); toast(isShared() ? 'Comment saved for everyone.' : 'Note saved. Only you can see it.'); } catch (err) { toast(err.message, true); }
+    // A shared comment shows beside the Bible in the language it was written for.
+    const body = { ...Object.fromEntries(new FormData(e.target)), book: book.id, chapter, shared: isShared(), lang };
+    try { await api(saved ? '/bible-notes/' + n.id : '/bible-notes', { method: saved ? 'PUT' : 'POST', body }); dlg.close(); done(); saveNotesOffline(); toast(isShared() ? tx.savedShared : tx.savedMine); } catch (err) { toast(err.message, true); }
   };
 }
 
