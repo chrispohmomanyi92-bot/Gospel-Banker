@@ -316,6 +316,12 @@ document.addEventListener('keydown', (e) => {
   if (to) { e.preventDefault(); location.hash = to; }
 });
 
+// Bible texts in a lesson open in the KJV, the version the lesson quotes, even when the
+// reader has picked Kiswahili for the Bible. The KJV is saved on the phone, so this works offline.
+document.addEventListener('click', (e) => {
+  if (e.target.closest?.('a.q-ref, a.q-inref')) { try { sessionStorage.setItem('gb_bible_kjv', '1'); } catch {} }
+}, true);
+
 // ---------- reading place ----------
 // Remembers which paragraph was on screen (and how far down) for each lesson day, so
 // coming back from a Bible text, or the next time it opens, lands on the same paragraph.

@@ -186,6 +186,8 @@ async function route() {
   const [, rawTab = 'feed', ...rest] = location.hash.split('/');
   const tab = rawTab.split('?')[0];
   document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === ({ orders: 'stores', jobs: 'library', bible: 'feed', hymnal: 'feed', quarterly: 'feed' }[tab] || tab)));
+  // Leaving the Bible ends a "KJV for this lesson verse" visit (see bible.js).
+  if (tab !== 'bible') { try { sessionStorage.removeItem('gb_bible_kjv'); } catch {} }
   const view = $('#view');
   view.scrollTop = 0;
   try {
