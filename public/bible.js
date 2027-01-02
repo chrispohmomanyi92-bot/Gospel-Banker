@@ -65,7 +65,7 @@ const T = {
     gripAria: 'Drag to make the commentary bigger or smaller', whereAria: 'Book and chapter', prevAria: 'Previous', nextAria: 'Next',
     pickAria: (r) => `Now reading ${r}. Choose another book or chapter`, egwComment: 'EGW comment', langAria: 'Bible language: English. Tap for Kiswahili',
     verseLang: '🌐 SW', verseLangAria: 'Show the chosen verses in Kiswahili', altFail: 'Could not load the other language. Check your internet.',
-    readOther: 'Read in Kiswahili', readBack: 'Read in English',
+    readOther: 'Read in Swahili', readBack: 'Soma kwa Kiingereza', verseBack: '🌐 EN', verseBackAria: 'Show the chosen verses in English again',
   },
   sw: {
     loadBible: 'Imeshindikana kufungua Biblia.', loadBook: 'Imeshindikana kufungua kitabu hiki.', home: '← Nyumbani', title: 'Biblia Takatifu',
@@ -95,7 +95,7 @@ const T = {
     gripAria: 'Buruta ili kukuza au kupunguza kisanduku cha maoni', whereAria: 'Kitabu na sura', prevAria: 'Iliyotangulia', nextAria: 'Inayofuata',
     pickAria: (r) => `Unasoma ${r}. Chagua kitabu au sura nyingine`, egwComment: 'Maoni ya EGW', langAria: 'Lugha ya Biblia: Kiswahili. Gusa kwa Kiingereza',
     verseLang: '🌐 EN', verseLangAria: 'Onyesha aya ulizochagua kwa Kiingereza', altFail: 'Imeshindikana kufungua lugha nyingine. Angalia intaneti yako.',
-    readOther: 'Soma kwa Kiingereza', readBack: 'Soma kwa Kiswahili',
+    readOther: 'Soma kwa Kiingereza', readBack: 'Read in Swahili', verseBack: '🌐 SW', verseBackAria: 'Onyesha aya ulizochagua kwa Kiswahili tena',
   },
 };
 const t = () => T[bibleLang()];
@@ -507,6 +507,11 @@ async function renderChapter(view, list, book, chapter) {
     bar.hidden = !vs.length;
     if (!vs.length) return;
     $('b', bar).textContent = `${book.name} ${chapter}:${versesLabel(vs)}`;
+    // Verses already shown in the other language: the button takes them back.
+    const back = vs.every((v) => $(`#v${v}`, view)?.classList.contains('alt'));
+    const vl = $('[data-vlang]', bar);
+    vl.textContent = back ? tx.verseBack : tx.verseLang;
+    vl.setAttribute('aria-label', back ? tx.verseBackAria : tx.verseLangAria);
     // Large phone text: shrink the buttons to fit on one line, keeping room for the verse label.
     const top = $('.vb-top', bar);
     top.style.zoom = '';
