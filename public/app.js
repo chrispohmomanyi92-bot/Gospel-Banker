@@ -249,7 +249,7 @@ async function renderFeed(view, kind) {
     <section class="home-sec word">
       <div class="sec-head"><h2>Word & worship</h2></div>
       <div class="word-grid">
-        <a class="word-tile bible" href="${last ? `#/bible/${last.book}/${last.chapter}` : '#/bible'}"><span class="wc-ico">📖</span><b>Holy Bible</b><span class="wt-sub">${last ? esc(lastLabel(last)) : 'KJV'}</span><span class="wt-go">Read ›</span></a>
+        <a class="word-tile bible" href="${last ? `#/bible/${last.book}/${last.chapter}` : '#/bible'}"><span class="wc-ico">📖</span><b>Holy Bible</b><span class="wt-sub">${last ? esc(lastLabel(last)) : 'KJV · Kiswahili'}</span><span class="wt-go">Read ›</span></a>
         <a class="word-tile hymnal" href="#/hymnal"><span class="wc-ico">🎵</span><b>SDA Hymnal</b><span class="wt-sub">Words & music</span><span class="wt-go">Open ›</span></a>
         <a class="word-tile egw" href="#/library/egw"><span class="wc-ico">📜</span><b>EGW Writings</b><span class="wt-sub">E. G. White</span><span class="wt-go">Open ›</span></a>
         <a class="word-tile quarterly" href="#/quarterly"><span class="wc-ico">📘</span><b>Sabbath School</b><span class="wt-sub" id="ssLabel">${esc(quarterlyLabel())}</span><span class="wt-go">Study ›</span></a>
@@ -341,7 +341,7 @@ function drawLauncher() {
   const el = $('#launcher');
   if (!el) return;
   const unread = state.convs.reduce((n, c) => n + (c.unread || 0), 0);
-  const fixed = [['#/bible', '📖', 'KJV Bible'], ['#/hymnal', '🎵', 'SDA Hymnal'], ['#/library/egw', '📜', 'EGW Writings'], ['#/quarterly', '📘', 'Sabbath School'], ['#/videos', '🎬', 'Videos'], ['#/videos/channels', '📺', 'Channels'], ['#/videos/preachers', '🎤', 'Preachers & authors'],
+  const fixed = [['#/bible', '📖', 'Holy Bible (KJV · Kiswahili)'], ['#/hymnal', '🎵', 'SDA Hymnal'], ['#/library/egw', '📜', 'EGW Writings'], ['#/quarterly', '📘', 'Sabbath School'], ['#/videos', '🎬', 'Videos'], ['#/videos/channels', '📺', 'Channels'], ['#/videos/preachers', '🎤', 'Preachers & authors'],
     ['#/stores', '🛍️', 'Member stores'], ['#/orders', '🧾', 'My orders'], ['#/videos/downloads', '⬇️', 'Downloads'], ['#/chats', '💬', 'Chats', unread]];
   const secs = state.sections.filter((s) => s.key !== 'egw').map((s) => [`#/library/${s.key}`, s.icon, s.label, 0, s.count]);
   el.innerHTML = [...fixed, ...secs].map(([href, icon, label, badge]) =>
@@ -690,7 +690,7 @@ async function renderLibrary(view) {
     <h2>Library</h2><p class="muted">Adventist music, preaching, health, study and service, all in one place.</p>
     <form id="libSearch" class="row" style="margin-bottom:16px"><input type="search" name="q" placeholder="Search everything…"><button class="btn">Search</button></form>
     <div id="libResults"></div>
-    <div class="grid"><a class="tile" href="#/bible"><span class="ico">📖</span><span class="label">KJV Bible</span><span class="muted small">66 books</span></a><a class="tile" href="#/hymnal"><span class="ico">🎵</span><span class="label">SDA Hymnal</span><span class="muted small">695 hymns</span></a>${state.sections.map((s) => `<a class="tile" href="#/library/${s.key}"><span class="ico">${s.icon}</span><span class="label">${esc(s.label)}</span><span class="muted small">${s.count} item${s.count === 1 ? '' : 's'}</span></a>`).join('')}</div></div>`;
+    <div class="grid"><a class="tile" href="#/bible"><span class="ico">📖</span><span class="label">Holy Bible</span><span class="muted small">KJV · Kiswahili</span></a><a class="tile" href="#/hymnal"><span class="ico">🎵</span><span class="label">SDA Hymnal</span><span class="muted small">695 hymns</span></a>${state.sections.map((s) => `<a class="tile" href="#/library/${s.key}"><span class="ico">${s.icon}</span><span class="label">${esc(s.label)}</span><span class="muted small">${s.count} item${s.count === 1 ? '' : 's'}</span></a>`).join('')}</div></div>`;
   $('#libSearch').onsubmit = async (e) => {
     e.preventDefault();
     const term = new FormData(e.target).get('q').trim();

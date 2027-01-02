@@ -1,4 +1,4 @@
-// Saves the whole KJV Bible, the EGW Bible commentary and the hymnal (words, sheet music, and the hymns
+// Saves the whole KJV Bible (and the Swahili Union Version once the reader has picked Kiswahili), the EGW Bible commentary and the hymnal (words, sheet music, and the hymns
 // moderators added in other languages) on the phone, so they open without
 // internet. Runs quietly in the background after sign-in. The files go into the
 // service worker's "gospel-banker-library" cache (see sw.js).
@@ -9,7 +9,10 @@ const STATUS_KEY = 'gb_library_offline';
 const REFRESH_MS = 12 * 60 * 60 * 1000; // look for newly added hymns twice a day
 // EGW commentary (bundled vols. 1-7 + comments admins added + the reader's own notes), one file.
 export const NOTES_URL = '/api/bible-notes/all';
+const notesUrl = (lang) => (lang === 'sw' ? `${NOTES_URL}?lang=sw` : NOTES_URL);
 const NOTES_KEY = 'gb_egw_offline';
+// Languages this reader uses: English always, Swahili once they have picked it.
+const bibleLangs = () => { try { return localStorage.getItem('gb_bible_lang') === 'sw' || localStorage.getItem('gb_library_sw') ? ['en', 'sw'] : ['en']; } catch { return ['en']; } };
 
 let running = null;
 const listeners = new Set();
@@ -23,18 +26,20 @@ const setStatus = (s) => {
 };
 
 // Text for the small line under the Bible and Hymnal titles.
-export function statusText(s = libraryStatus()) {
+export function statusText(s = libraryStatus(), lang = 'en') {
   if (!('caches' in window)) return '';
-  if (s?.saving) return `⬇️ Saving for offline use… ${Math.round((s.done / Math.max(s.total, 1)) * 100)}%`;
-  if (s?.incomplete) return '⚠️ Partly saved. Open the app with internet to finish saving.';
-  if (s?.savedAt) return '✓ Saved on this device. Works without internet.';
+  const sw = lang === 'sw';
+  if (sw && s?.savedAt && !s.saving && !s.sw) return '';
+  if (s?.saving) return `⬇️ ${sw ? 'Inahifadhiwa kwa matumizi bila intaneti…' : 'Saving for offline use…'} ${Math.round((s.done / Math.max(s.total, 1)) * 100)}%`;
+  if (s?.incomplete) return sw ? '⚠️ Imehifadhiwa sehemu tu. Fungua programu ukiwa na intaneti ili kumaliza.' : '⚠️ Partly saved. Open the app with internet to finish saving.';
+  if (s?.savedAt) return sw ? '✓ Imehifadhiwa kwenye kifaa hiki. Inafanya kazi bila intaneti.' : '✓ Saved on this device. Works without internet.';
   return '';
 }
 
 // Keeps a status line up to date while it is on screen.
-export function mountStatus(el) {
+export function mountStatus(el, lang = 'en') {
   if (!el) return;
-  const draw = (s) => { if (!el.isConnected) { listeners.delete(draw); return; } el.textContent = statusText(s); el.hidden = !el.textContent; };
+  const draw = (s) => { if (!el.isConnected) { listeners.delete(draw); return; } el.textContent = statusText(s, lang); el.hidden = !el.textContent; };
   listeners.add(draw);
   draw(libraryStatus());
 }
@@ -52,16 +57,17 @@ async function run() {
   navigator.storage?.persist?.().catch(() => {});
   const english = await (await fetch('/hymnal/en.json')).json();
   const books = await (await fetch('/bible/kjv/books.json')).json();
+  const langs = bibleLangs();
   // Hymns first (small), then the Bible, so the hymnal is ready offline soonest.
   const hymnFiles = ['/hymnal/en.json', '/vendor/abcjs-6.7.2.min.js'];
   for (const h of english.hymns) if (h.s) hymnFiles.push(`/hymnal/scores/en-${h.n}.abc`);
-  const bibleFiles = ['/bible/kjv/books.json', ...books.map((b) => `/bible/kjv/${b.id}.json`)];
+  const bibleFiles = langs.flatMap((l) => { const dir = l === 'sw' ? '/bible/suv' : '/bible/kjv'; return [`${dir}/books.json`, ...books.map((b) => `${dir}/${b.id}.json`)]; });
 
   // Hymns moderators added: the list for each language, then each hymn.
-  const langs = await (await fetch('/api/hymnal/languages')).json();
+  const hymnLangs = await (await fetch('/api/hymnal/languages')).json();
   const data = ['/api/hymnal/languages'];
   // Every language's list is saved (empty ones too, so moderators can open them offline).
-  const lists = await Promise.all(langs.map(async (l) => {
+  const lists = await Promise.all(hymnLangs.map(async (l) => {
     const url = `/api/hymns?lang=${l.code}`;
     const res = await authed(url);
     if (!res.ok) return [];
@@ -96,7 +102,7 @@ async function run() {
   await pool(bibleFiles, 4, saveFile);
   if (!(await saveNotesOffline())) failed++;
   // If anything failed (weak signal), try again next time the app opens online.
-  setStatus({ savedAt: Date.now(), incomplete: failed > 0 });
+  setStatus({ savedAt: Date.now(), incomplete: failed > 0, sw: langs.includes('sw') });
 }
 
 // Saves (or refreshes) the EGW commentary file. Also called after a reader adds,
@@ -104,19 +110,22 @@ async function run() {
 export async function saveNotesOffline() {
   if (!('caches' in window) || !state.token) return false;
   try {
-    const res = await authed(NOTES_URL);
-    if (!res.ok) return false;
-    await (await caches.open(LIBRARY)).put(NOTES_URL, res);
+    const cache = await caches.open(LIBRARY);
+    for (const lang of bibleLangs()) {
+      const res = await authed(notesUrl(lang));
+      if (!res.ok) return false;
+      await cache.put(notesUrl(lang), res);
+    }
     try { localStorage.setItem(NOTES_KEY, String(Date.now())); } catch {}
     return true;
   } catch { return false; }
 }
 
 // EGW comments for one chapter from the saved copy (null if it was never saved).
-export async function offlineNotes(book, chapter) {
+export async function offlineNotes(book, chapter, lang = 'en') {
   if (!('caches' in window)) return null;
   try {
-    const hit = await caches.match(NOTES_URL, { ignoreVary: true });
+    const hit = await caches.match(notesUrl(lang), { ignoreVary: true });
     if (!hit) return null;
     return (await hit.json()).filter((n) => n.book === book && n.chapter === chapter)
       .sort((a, b) => a.verse_from - b.verse_from || a.verse_to - b.verse_to);
@@ -127,7 +136,9 @@ export async function offlineNotes(book, chapter) {
 export function saveLibraryOffline({ force = false } = {}) {
   if (!('caches' in window) || !navigator.onLine || !state.token) return Promise.resolve();
   const s = libraryStatus();
-  if (!force && s?.savedAt && !s.incomplete && Date.now() - s.savedAt < REFRESH_MS) {
+  // Picking Kiswahili for the first time: save the Swahili Bible and commentary too, right away.
+  const swNew = bibleLangs().includes('sw') && s?.savedAt && !s.sw;
+  if (!force && !swNew && s?.savedAt && !s.incomplete && Date.now() - s.savedAt < REFRESH_MS) {
     // Bible and hymnal are already saved: just add the commentary if this phone doesn't have it yet.
     let notesAt = 0;
     try { notesAt = Number(localStorage.getItem(NOTES_KEY)) || 0; } catch {}

@@ -665,7 +665,18 @@ main#view { padding-bottom: 72px; }
 @keyframes likepop { 50% { transform: scale(1.45) rotate(-12deg); } }
 
 /* Bible + EGW commentary: a divided screen, so the commentary never breaks the reading flow */
-.bible-top { gap: 10px; flex-wrap: wrap; }
+.bible-top { gap: 8px; flex-wrap: nowrap; align-items: center; }
+.bible-top > * { flex: none; white-space: nowrap; }
+.bible-top > .spacer { flex: 1; }
+/* Bible language: the EN/SW pill in the reader and the English / Kiswahili switch */
+.lang-btn { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; height: 30px; padding: 0 10px; font-weight: 700; font-size: .78rem; letter-spacing: .5px; cursor: pointer; }
+.bible-lang { display: flex; gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); margin: 4px 0 12px; }
+.bible-lang button { flex: 1; border: 0; background: transparent; color: var(--ink); padding: 8px 6px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; font: inherit; }
+.bible-lang button + button { border-left: 1px solid var(--line); }
+.bible-lang button small { color: var(--muted); font-size: .72rem; }
+.bible-lang button.on { background: var(--gold-soft); box-shadow: inset 0 -3px 0 var(--gold); }
+.bible-lang button.on b { color: var(--gold); }
+.read-style .bible-lang { margin: 0; }
 .egw-toggle { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 12px; font-size: .82rem; cursor: pointer; }
 .egw-toggle.on { border-color: var(--gold); background: var(--gold-soft); }
 .egw-toggle b { color: var(--gold); }
@@ -749,6 +760,7 @@ main:has(.bible-reader.split) { padding-bottom: 0 !important; overflow: hidden; 
   .egw-grip span { width: 5px; height: 44px; }
 }
 .egw-note.mine { border-style: dashed; }
+.en-tag { opacity: .8; font-weight: 500; font-style: italic; }
 .mine-tag { display: block; font-size: .72rem; font-weight: 600; color: var(--egw-accent, var(--gold)); margin-bottom: 2px; }
 .note-who { display: grid; gap: 8px; margin-bottom: 12px; }
 .note-who small { display: block; color: var(--muted); }
@@ -996,3 +1008,8 @@ dialog.sheet.q-note-dlg { margin: 12px auto auto; border-radius: var(--radius); 
 .q-pick-t b { display: block; line-height: 1.25; }
 .q-pick-t small, .q-pick-day small { display: block; color: var(--muted); font-size: .78rem; }
 .q-pick-day { width: 84px; flex: none; font-weight: 700; font-size: .9rem; }
+/* A verse or EGW comment switched to the other language: a small version tag in front */
+.scripture .verse.alt .vt { font-style: italic; }
+.scripture .verse.alt .vt::before { content: attr(data-tag); font: 700 .62rem system-ui, sans-serif; font-style: normal; letter-spacing: .5px; color: var(--gold); border: 1px solid var(--gold); border-radius: 6px; padding: 0 4px; margin-right: 6px; vertical-align: 2px; }
+.egw-note.alt p { font-style: italic; }
+.note-lang { float: right; font-weight: 600; font-size: .78rem; color: var(--egw-accent, var(--gold)); margin-left: 8px; }
