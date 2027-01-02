@@ -3,6 +3,7 @@
 // you have read stay available offline. Everything works the same in both; only the language changes.
 import { api, esc, toast, state } from './app.js';
 import { mountStatus, offlineNotes, saveNotesOffline, saveLibraryOffline } from './library-offline.js';
+import { swipeNav, takeSlideIn } from './hymnal.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const LAST_KEY = 'gb_bible_last';
@@ -333,6 +334,14 @@ function backToLesson() {
   return r?.hash ? `<a class="btn small gold back-lesson" href="${esc(r.hash)}" style="text-decoration:none">${t().backLesson}</a>` : '';
 }
 
+let chapterKeys = null; // previous/next chapter links for the arrow keys
+document.addEventListener('keydown', (e) => {
+  if (!chapterKeys || !/^#\/bible\/\d+\/\d+/.test(location.hash)) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const to = e.key === 'ArrowLeft' ? chapterKeys.prev : e.key === 'ArrowRight' ? chapterKeys.next : null;
+  if (to) { e.preventDefault(); location.hash = to; }
+});
+
 async function renderChapter(view, list, book, chapter) {
   const verse = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('v')) || null;
   const lang = bibleLang(), tx = T[lang], bible = BIBLES[lang], other = lang === 'sw' ? 'en' : 'sw';
@@ -521,6 +530,12 @@ async function renderChapter(view, list, book, chapter) {
   };
   drawBar();
   setTimeout(() => { restoring = false; remember(); }, 700);
+  // Swipe the scripture left or right for the next or previous chapter (arrow keys on a computer).
+  const pane = $('#scrPane', view);
+  chapterKeys = { prev: prev && `#/bible/${prev[0]}/${prev[1]}`, next: next && `#/bible/${next[0]}/${next[1]}` };
+  swipeNav(pane, chapterKeys);
+  const from = takeSlideIn();
+  if (from) pane.classList.add('slide-in-' + from);
   $('.scripture', view).onclick = (e) => {
     const p = e.target.closest('.verse');
     if (!p) return;
